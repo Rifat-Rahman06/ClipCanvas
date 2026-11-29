@@ -1,64 +1,28 @@
 /**
  * Curated typefaces for note text. Web fonts are self-hosted through
- * Fontsource so the editor keeps working offline inside the extension;
- * Arial, Aptos, Calibri, Helvetica, and Georgia use the platform fonts.
+ * Fontsource so the editor keeps working offline inside the extension.
  * `stack` is written directly into the `--font-note` custom property.
  */
 export const EDITOR_FONT_FAMILIES = [
   {
-    id: 'inter',
-    label: 'Inter',
-    stack: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
+    id: 'literata',
+    label: 'Literata',
+    stack: "'Literata Variable', Georgia, 'Times New Roman', serif",
   },
   {
-    id: 'arial',
-    label: 'Arial',
-    stack: "Arial, 'Helvetica Neue', Helvetica, sans-serif",
-  },
-  {
-    id: 'aptos',
-    label: 'Aptos',
-    stack: "'Aptos', 'Aptos Display', Calibri, 'Segoe UI', Arial, sans-serif",
-  },
-  {
-    id: 'roboto',
-    label: 'Roboto',
-    stack: "'Roboto', Arial, 'Segoe UI', sans-serif",
-  },
-  {
-    id: 'calibri',
-    label: 'Calibri',
-    stack: "Calibri, 'Segoe UI', Arial, sans-serif",
-  },
-  {
-    id: 'helvetica',
-    label: 'Helvetica',
-    stack: "Helvetica, 'Helvetica Neue', Arial, sans-serif",
-  },
-  {
-    id: 'source-sans-3',
-    label: 'Source Sans 3',
-    stack: "'Source Sans 3', 'Source Sans Pro', 'Segoe UI', Arial, sans-serif",
-  },
-  {
-    id: 'open-sans',
-    label: 'Open Sans',
-    stack: "'Open Sans', 'Segoe UI', Arial, sans-serif",
-  },
-  {
-    id: 'lato',
-    label: 'Lato',
-    stack: "'Lato', 'Segoe UI', Arial, sans-serif",
-  },
-  {
-    id: 'georgia',
-    label: 'Georgia',
-    stack: "Georgia, 'Times New Roman', serif",
+    id: 'source-serif-4',
+    label: 'Source Serif 4',
+    stack: "'Source Serif 4 Variable', 'Iowan Old Style', Georgia, Cambria, serif",
   },
   {
     id: 'nunito',
     label: 'Nunito',
     stack: "'Nunito', 'Segoe UI', Arial, sans-serif",
+  },
+  {
+    id: 'inter',
+    label: 'Inter',
+    stack: "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
   },
 ] as const;
 
