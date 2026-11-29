@@ -444,7 +444,7 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  min-height: 46px;
+  min-height: 38px;
   /* Match the note body's start so the heading and text share one left edge. */
   padding: 0 8px 0 var(--note-left-padding, 8px);
   border-bottom: 1px solid var(--line);
