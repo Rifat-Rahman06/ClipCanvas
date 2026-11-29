@@ -149,6 +149,8 @@ const EDGE_TOOLBAR_OUTSIDE_PX = 4;
 // reach it before the toolbar hides. Returning before the timer expires
 // cancels the dismissal.
 const EDGE_TOOLBAR_HIDE_DELAY_MS = 450;
+// The exit is a quick fade so the toolbar bows out instead of blinking away.
+const EDGE_TOOLBAR_EXIT_MS = 90;
 
 type EdgeToolbarSide = 'left' | 'right';
 
@@ -644,8 +646,12 @@ function CanvasSurface({
     noteId: string;
     side: EdgeToolbarSide;
   } | null>(null);
+  // The toolbar lingers briefly to play its exit fade after a grace-period
+  // dismissal. Immediate dismissals skip straight to unmounting.
+  const [edgeToolbarClosing, setEdgeToolbarClosing] = useState(false);
   const edgeToolbarRef = useRef<HTMLDivElement>(null);
   const edgeToolbarHideTimerRef = useRef<number | null>(null);
+  const edgeToolbarCloseTimerRef = useRef<number | null>(null);
   const edgeToolbarSideRef = useRef<EdgeToolbarSide | null>(null);
   const edgeToolbarNoteIdRef = useRef<string | null>(null);
   // Screen-space geometry captured from the note card and canvas. Kept in a
@@ -730,22 +736,50 @@ function CanvasSurface({
     edgeToolbarHideTimerRef.current = null;
   }, []);
 
+  const clearEdgeToolbarClose = useCallback(() => {
+    if (edgeToolbarCloseTimerRef.current === null) return;
+    window.clearTimeout(edgeToolbarCloseTimerRef.current);
+    edgeToolbarCloseTimerRef.current = null;
+  }, []);
+
+  /** Drops the toolbar immediately, cancelling any pending exit fade. */
   const hideEdgeToolbar = useCallback(() => {
+    clearEdgeToolbarHide();
+    clearEdgeToolbarClose();
+    edgeToolbarSideRef.current = null;
+    edgeToolbarNoteIdRef.current = null;
+    edgeToolbarAnchorRef.current = null;
+    setEdgeToolbarClosing(false);
+    setEdgeToolbar((current) => (current === null ? current : null));
+  }, [clearEdgeToolbarClose, clearEdgeToolbarHide]);
+
+  /** Plays the short exit fade, then unmounts the toolbar. */
+  const fadeOutEdgeToolbar = useCallback(() => {
     clearEdgeToolbarHide();
     edgeToolbarSideRef.current = null;
     edgeToolbarNoteIdRef.current = null;
     edgeToolbarAnchorRef.current = null;
-    setEdgeToolbar((current) => (current === null ? current : null));
-  }, [clearEdgeToolbarHide]);
+    if (!edgeToolbarRef.current) {
+      hideEdgeToolbar();
+      return;
+    }
+    clearEdgeToolbarClose();
+    setEdgeToolbarClosing(true);
+    edgeToolbarCloseTimerRef.current = window.setTimeout(() => {
+      edgeToolbarCloseTimerRef.current = null;
+      setEdgeToolbarClosing(false);
+      setEdgeToolbar(null);
+    }, EDGE_TOOLBAR_EXIT_MS);
+  }, [clearEdgeToolbarClose, clearEdgeToolbarHide, hideEdgeToolbar]);
 
   const scheduleEdgeToolbarHide = useCallback(() => {
     if (edgeToolbarSideRef.current === null) return;
     clearEdgeToolbarHide();
     edgeToolbarHideTimerRef.current = window.setTimeout(() => {
       edgeToolbarHideTimerRef.current = null;
-      hideEdgeToolbar();
+      fadeOutEdgeToolbar();
     }, EDGE_TOOLBAR_HIDE_DELAY_MS);
-  }, [clearEdgeToolbarHide, hideEdgeToolbar]);
+  }, [clearEdgeToolbarHide, fadeOutEdgeToolbar]);
 
   /**
    * Positions the floating toolbar from the note's real client rect. Reading
@@ -789,6 +823,12 @@ function CanvasSurface({
       crossingY: number,
     ) => {
       if (!activeNoteId) return;
+      // Returning while the exit fade is playing cancels it and keeps the
+      // toolbar on screen instead of letting it vanish under the pointer.
+      if (edgeToolbarClosing) {
+        clearEdgeToolbarClose();
+        setEdgeToolbarClosing(false);
+      }
       const alreadyShown =
         edgeToolbarSideRef.current === side &&
         edgeToolbarNoteIdRef.current === activeNoteId;
@@ -807,7 +847,7 @@ function CanvasSurface({
       edgeToolbarNoteIdRef.current = activeNoteId;
       setEdgeToolbar({ noteId: activeNoteId, side });
     },
-    [activeNoteId, applyEdgeToolbarPosition],
+    [activeNoteId, applyEdgeToolbarPosition, clearEdgeToolbarClose, edgeToolbarClosing],
   );
 
   const handleEdgeToolbarPointerMove = useCallback(
@@ -874,7 +914,13 @@ function CanvasSurface({
     hideEdgeToolbar();
   }, [edgeToolbarEnabled, hideEdgeToolbar]);
 
-  useEffect(() => () => clearEdgeToolbarHide(), [clearEdgeToolbarHide]);
+  useEffect(
+    () => () => {
+      clearEdgeToolbarHide();
+      clearEdgeToolbarClose();
+    },
+    [clearEdgeToolbarClose, clearEdgeToolbarHide],
+  );
 
   useEffect(() => {
     const handleWindowBlur = () => hideEdgeToolbar();
@@ -2389,6 +2435,7 @@ function CanvasSurface({
             'note-anchored-toolbar',
             'edge-note-toolbar',
             `is-${edgeToolbar.side}`,
+            edgeToolbarClosing && 'is-closing',
           )}
           onPointerEnter={clearEdgeToolbarHide}
           onPointerLeave={(event) => {

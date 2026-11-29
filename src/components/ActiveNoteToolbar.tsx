@@ -201,6 +201,7 @@ export function ActiveNoteToolbar({
           },
         ]}
       />
+      <span className="active-note-toolbar-separator" aria-hidden="true" />
       <IconButton
         label="Delete note"
         variant="danger"
@@ -209,6 +210,7 @@ export function ActiveNoteToolbar({
       >
         <Trash2 size={15} />
       </IconButton>
+      <span className="active-note-toolbar-separator" aria-hidden="true" />
       <IconButton
         label="Zoom in to note"
         size="sm"

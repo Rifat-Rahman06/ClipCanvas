@@ -103,6 +103,9 @@
   --shadow-lg: 0 24px 60px rgba(31, 37, 31, 0.18), 0 4px 12px rgba(31, 37, 31, 0.07);
   --shadow-press: 0 1px 2px rgba(31, 37, 31, 0.09);
   --shadow-drawer: 18px 0 40px rgba(31, 37, 31, 0.16);
+  /* The edge toolbar casts its shadow away from the note outline it hugs. */
+  --shadow-edge-left: 6px 3px 18px rgba(31, 37, 31, 0.12);
+  --shadow-edge-right: -6px 3px 18px rgba(31, 37, 31, 0.12);
   --filter-brand: drop-shadow(0 1px 1px rgba(23, 74, 62, 0.12));
   --filter-brand-lg: drop-shadow(0 4px 10px rgba(23, 74, 62, 0.18));
 
@@ -219,6 +222,9 @@
   --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.55), 0 6px 16px rgba(0, 0, 0, 0.35);
   --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-drawer: 18px 0 40px rgba(0, 0, 0, 0.52);
+  /* The edge toolbar casts its shadow away from the note outline it hugs. */
+  --shadow-edge-left: 6px 4px 20px rgba(0, 0, 0, 0.45);
+  --shadow-edge-right: -6px 4px 20px rgba(0, 0, 0, 0.45);
   --filter-brand: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
   --filter-brand-lg: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.5));
 }

@@ -184,6 +184,92 @@
   will-change: transform;
 }
 
+/* The entrance and exit run on the card inside the positioning wrapper: the
+   wrapper's transform belongs to the positioning code, so animating it here
+   would fight the imperatively written value. The card slides in from the
+   note outline it belongs to. */
+.edge-note-toolbar .active-note-toolbar {
+  animation: edge-note-toolbar-in 150ms var(--ease) both;
+}
+
+.edge-note-toolbar.is-right .active-note-toolbar {
+  --edge-note-toolbar-slide: 6px;
+  /* The shadow falls away from the outline on the right. */
+  box-shadow: var(--shadow-sm), var(--shadow-edge-right);
+}
+
+.edge-note-toolbar.is-left .active-note-toolbar {
+  --edge-note-toolbar-slide: -6px;
+  /* The shadow falls away from the outline on the left. */
+  box-shadow: var(--shadow-sm), var(--shadow-edge-left);
+}
+
+.edge-note-toolbar.is-closing {
+  pointer-events: none;
+}
+
+.edge-note-toolbar.is-closing .active-note-toolbar {
+  animation: edge-note-toolbar-out 90ms var(--ease) both;
+}
+
+/* A small rotated square that points at the note outline and ties the
+   floating card to the edge that triggered it. */
+.edge-note-toolbar::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  transform: translateY(-50%) rotate(45deg);
+  pointer-events: none;
+}
+
+.edge-note-toolbar.is-right::before {
+  right: -4px;
+  border-bottom: 0;
+  border-left: 0;
+}
+
+.edge-note-toolbar.is-left::before {
+  left: -4px;
+  border-bottom: 0;
+  border-right: 0;
+}
+
+@keyframes edge-note-toolbar-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--edge-note-toolbar-slide, 0)) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes edge-note-toolbar-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Hairline divider grouping the toolbar actions: clipboard and downloads stay
+   apart from the destructive delete, and zoom keeps its own group. */
+.active-note-toolbar-separator {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 1px;
+  margin: 2px 0;
+  background: var(--line);
+  pointer-events: none;
+}
+
 /* One continuous vertical container: the icons share a single raised card
    instead of each looking like a separate rectangular button. */
 .active-note-toolbar {
