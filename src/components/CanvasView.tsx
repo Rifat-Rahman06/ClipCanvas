@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -68,6 +69,7 @@ import {
 } from '../types';
 import { defaultNoteLayout } from '../services/db/repository';
 import { useSelectionAutoScroll } from '../hooks/useSelectionAutoScroll';
+import { classNames } from '../lib/utils';
 import {
   SNAP_ACTIVATE_DISTANCE_PX,
   SNAP_RELEASE_DISTANCE_PX,
@@ -133,6 +135,22 @@ const TOOLBAR_BORDER = 1;
 const TOOLBAR_WIDTH =
   TOOLBAR_BUTTON_SIZE + (TOOLBAR_PADDING + TOOLBAR_BORDER) * 2;
 const TOOLBAR_HALF_HEIGHT = 92;
+
+// The edge-triggered toolbar floats inside the active note, set off from the
+// outline by a visible gap. The gap also gives the pointer a short strip to
+// travel across between the edge and the toolbar.
+const EDGE_TOOLBAR_GAP = 8;
+// Edge-triggered toolbar. The pointer triggers it when crossing outside
+// the active note's left or right edge. A small outside band keeps the
+// toolbar alive while the pointer moves from the edge to the toolbar.
+const EDGE_TOOLBAR_OUTSIDE_PX = 4;
+// Dismissal is deliberately unhurried: the pointer often crosses the note
+// edge on its way to the toolbar, so it gets a few hundred milliseconds to
+// reach it before the toolbar hides. Returning before the timer expires
+// cancels the dismissal.
+const EDGE_TOOLBAR_HIDE_DELAY_MS = 450;
+
+type EdgeToolbarSide = 'left' | 'right';
 
 const SEARCH_HIGHLIGHT_ALL = 'clipcanvas-canvas-search-all';
 const SEARCH_HIGHLIGHT_CURRENT = 'clipcanvas-canvas-search-current';
@@ -354,6 +372,82 @@ function caretShiftForNode(id: string, zoom: number): number {
   return 0;
 }
 
+/**
+ * The active-note outline is drawn on the note card, so its rect is the
+ * authoritative edge used by the edge-triggered toolbar.
+ */
+function findActiveNoteCard(
+  container: HTMLElement,
+  noteId: string,
+): HTMLElement | null {
+  const cards = container.querySelectorAll<HTMLElement>(
+    '.react-flow__node-note .note-card.is-active',
+  );
+  for (const card of cards) {
+    const node = card.closest<HTMLElement>('.react-flow__node');
+    if (node?.dataset.id === noteId) return card;
+  }
+  return null;
+}
+
+function edgeSideForPoint(
+  rect: DOMRect,
+  x: number,
+  y: number,
+): EdgeToolbarSide | null {
+  if (y < rect.top || y > rect.bottom) return null;
+  // Trigger when mouse is OUTSIDE the note edges (no threshold band)
+  if (x < rect.left) return 'left';
+  if (x > rect.right) return 'right';
+  return null;
+}
+
+/**
+ * Keeps the toolbar alive while the pointer travels from the outside edge,
+ * across the note edge, to the toolbar sitting just inside.
+ * The note's whole vertical edge is included so a tall note does not lose
+ * its toolbar while the pointer moves along it.
+ */
+function edgeToolbarRetainsPoint(
+  rect: DOMRect,
+  side: EdgeToolbarSide,
+  toolbarRect: DOMRect | null,
+  x: number,
+  y: number,
+): boolean {
+  const top = Math.min(
+    rect.top,
+    toolbarRect?.top ?? rect.top - TOOLBAR_HALF_HEIGHT,
+  );
+  const bottom = Math.max(
+    rect.bottom,
+    toolbarRect?.bottom ?? rect.bottom + TOOLBAR_HALF_HEIGHT,
+  );
+  if (
+    y < top - EDGE_TOOLBAR_OUTSIDE_PX ||
+    y > bottom + EDGE_TOOLBAR_OUTSIDE_PX
+  ) {
+    return false;
+  }
+  if (side === 'right') {
+    // The toolbar sits just INSIDE the right edge, so the corridor runs from
+    // slightly outside the edge to just past the toolbar's inner side.
+    const toolbarLeft =
+      toolbarRect?.left ?? rect.right - TOOLBAR_WIDTH - EDGE_TOOLBAR_GAP;
+    return (
+      x >= toolbarLeft - EDGE_TOOLBAR_OUTSIDE_PX &&
+      x <= rect.right + EDGE_TOOLBAR_OUTSIDE_PX
+    );
+  }
+  // Left side mirrors it: from slightly outside the edge to past the toolbar.
+  const toolbarRight =
+    toolbarRect?.right ?? rect.left + TOOLBAR_WIDTH + EDGE_TOOLBAR_GAP;
+  return (
+    x <= toolbarRight + EDGE_TOOLBAR_OUTSIDE_PX &&
+    x >= rect.left - EDGE_TOOLBAR_OUTSIDE_PX
+  );
+}
+
 interface NoteNodeData extends Record<string, unknown> {
   note: Note;
   fontSize: number;
@@ -389,6 +483,12 @@ interface NoteNodeData extends Record<string, unknown> {
     noteId: string,
     getter: (() => NoteContentSnapshot) | null,
   ) => void;
+  /**
+   * The single-click zoom level set for this note, or null when it was not
+   * focused that way. While editing at exactly that zoom the always-on toolbar
+   * is replaced by the edge-triggered one.
+   */
+  singleClickFocusZoom: number | null;
 }
 
 type NoteCanvasNode = Node<NoteNodeData, 'note'>;
@@ -533,6 +633,30 @@ function CanvasSurface({
   // The zoom and note established by single-click focus. Horizontal sticky
   // centering is available only at exactly that zoom level.
   const focusZoomRef = useRef<{ noteId: string; zoom: number } | null>(null);
+  // A reactive mirror of `focusZoomRef` so the node tree and the edge toolbar
+  // re-evaluate when a single click establishes the note's zoom level.
+  const [singleClickFocus, setSingleClickFocus] = useState<{
+    noteId: string;
+    zoom: number;
+  } | null>(null);
+  // The edge-triggered toolbar is mounted only while a note edge is hovered.
+  const [edgeToolbar, setEdgeToolbar] = useState<{
+    noteId: string;
+    side: EdgeToolbarSide;
+  } | null>(null);
+  const edgeToolbarRef = useRef<HTMLDivElement>(null);
+  const edgeToolbarHideTimerRef = useRef<number | null>(null);
+  const edgeToolbarSideRef = useRef<EdgeToolbarSide | null>(null);
+  const edgeToolbarNoteIdRef = useRef<string | null>(null);
+  // Screen-space geometry captured from the note card and canvas. Kept in a
+  // ref and applied imperatively so pointer movement never re-renders the
+  // whole canvas surface. `crossingY` is the client Y where the pointer first
+  // crossed the edge, so the toolbar appears at that exact height.
+  const edgeToolbarAnchorRef = useRef<{
+    cardRect: DOMRect;
+    canvasRect: DOMRect;
+    crossingY: number;
+  } | null>(null);
   const horizontalSnapGestureRef = useRef(false);
   // True while a text-selection drag is panning the canvas. Those per-frame
   // pans are transient; only the final viewport is persisted.
@@ -576,6 +700,9 @@ function CanvasSurface({
   const hoveredNote = hoveredNoteId
     ? notes.find((note) => note.id === hoveredNoteId) ?? null
     : null;
+  const activeNote = activeNoteId
+    ? notes.find((note) => note.id === activeNoteId) ?? null
+    : null;
   const titlePanelNote =
     hoveredNote &&
     hoveredNote.id !== activeNoteId &&
@@ -584,6 +711,194 @@ function CanvasSurface({
       ? hoveredNote
       : null;
   const titlePanelVisible = Boolean(titlePanelNote);
+
+  // The edge toolbar is reserved for the note a single click focused. Any
+  // other zoom level (manual zoom, fit-to-canvas, search navigation) keeps it
+  // disabled, as does leaving the note's edit session.
+  const singleClickFocusActive = Boolean(
+    activeNoteId &&
+      singleClickFocus &&
+      singleClickFocus.noteId === activeNoteId &&
+      Math.abs(canvasZoom - singleClickFocus.zoom) < 0.001,
+  );
+  const edgeToolbarEnabled =
+    singleClickFocusActive && editingNoteId === activeNoteId;
+
+  const clearEdgeToolbarHide = useCallback(() => {
+    if (edgeToolbarHideTimerRef.current === null) return;
+    window.clearTimeout(edgeToolbarHideTimerRef.current);
+    edgeToolbarHideTimerRef.current = null;
+  }, []);
+
+  const hideEdgeToolbar = useCallback(() => {
+    clearEdgeToolbarHide();
+    edgeToolbarSideRef.current = null;
+    edgeToolbarNoteIdRef.current = null;
+    edgeToolbarAnchorRef.current = null;
+    setEdgeToolbar((current) => (current === null ? current : null));
+  }, [clearEdgeToolbarHide]);
+
+  const scheduleEdgeToolbarHide = useCallback(() => {
+    if (edgeToolbarSideRef.current === null) return;
+    clearEdgeToolbarHide();
+    edgeToolbarHideTimerRef.current = window.setTimeout(() => {
+      edgeToolbarHideTimerRef.current = null;
+      hideEdgeToolbar();
+    }, EDGE_TOOLBAR_HIDE_DELAY_MS);
+  }, [clearEdgeToolbarHide, hideEdgeToolbar]);
+
+  /**
+   * Positions the floating toolbar from the note's real client rect. Reading
+   * the rect (rather than recomputing flow coordinates) keeps the toolbar
+   * aligned with the rendered note at any zoom level.
+   */
+  const applyEdgeToolbarPosition = useCallback(() => {
+    const toolbar = edgeToolbarRef.current;
+    const anchor = edgeToolbarAnchorRef.current;
+    const side = edgeToolbarSideRef.current;
+    if (!toolbar || !anchor || !side) return;
+
+    const { cardRect, canvasRect, crossingY } = anchor;
+    const halfHeight = Math.max(
+      1,
+      (toolbar.offsetHeight || TOOLBAR_HALF_HEIGHT * 2) / 2,
+    );
+    // The toolbar is centered on the height where the pointer crossed the
+    // edge, clamped so it can never leave the canvas at the top or bottom.
+    const localY = Math.min(
+      Math.max(halfHeight, crossingY - canvasRect.top),
+      Math.max(halfHeight, canvasRect.height - halfHeight),
+    );
+    // Inside the note: toolbar hugs the left/right outline.
+    const localX =
+      side === 'right'
+        ? cardRect.right - canvasRect.left - TOOLBAR_WIDTH - EDGE_TOOLBAR_GAP
+        : cardRect.left - canvasRect.left + TOOLBAR_WIDTH + EDGE_TOOLBAR_GAP;
+
+    toolbar.style.transform =
+      side === 'right'
+        ? `translate(${localX}px, ${localY}px) translateY(-50%)`
+        : `translate(${localX}px, ${localY}px) translate(-100%, -50%)`;
+  }, []);
+
+  const showEdgeToolbar = useCallback(
+    (
+      side: EdgeToolbarSide,
+      cardRect: DOMRect,
+      canvasRect: DOMRect,
+      crossingY: number,
+    ) => {
+      if (!activeNoteId) return;
+      const alreadyShown =
+        edgeToolbarSideRef.current === side &&
+        edgeToolbarNoteIdRef.current === activeNoteId;
+      // Keep the height captured at the crossing; only a fresh appearance
+      // picks up a new height from the pointer.
+      const anchorY =
+        alreadyShown && edgeToolbarAnchorRef.current
+          ? edgeToolbarAnchorRef.current.crossingY
+          : crossingY;
+      edgeToolbarAnchorRef.current = { cardRect, canvasRect, crossingY: anchorY };
+      if (alreadyShown) {
+        applyEdgeToolbarPosition();
+        return;
+      }
+      edgeToolbarSideRef.current = side;
+      edgeToolbarNoteIdRef.current = activeNoteId;
+      setEdgeToolbar({ noteId: activeNoteId, side });
+    },
+    [activeNoteId, applyEdgeToolbarPosition],
+  );
+
+  const handleEdgeToolbarPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!edgeToolbarEnabled || !activeNoteId) return;
+      const container = canvasRef.current;
+      if (!container) return;
+      const card = findActiveNoteCard(container, activeNoteId);
+      if (!card) return;
+
+      const rect = card.getBoundingClientRect();
+      const canvasRect = container.getBoundingClientRect();
+      const x = event.clientX;
+      const y = event.clientY;
+      const currentSide = edgeToolbarSideRef.current;
+
+      if (currentSide) {
+        const toolbarRect =
+          edgeToolbarRef.current?.getBoundingClientRect() ?? null;
+        if (edgeToolbarRetainsPoint(rect, currentSide, toolbarRect, x, y)) {
+          clearEdgeToolbarHide();
+          // Keep the original crossing height while the toolbar is shown.
+          const crossingY = edgeToolbarAnchorRef.current?.crossingY ?? y;
+          edgeToolbarAnchorRef.current = { cardRect: rect, canvasRect, crossingY };
+          applyEdgeToolbarPosition();
+          return;
+        }
+        // The pointer left the edge/toolbar corridor. Give it a brief grace
+        // period so a diagonal trip back does not flicker the toolbar.
+        scheduleEdgeToolbarHide();
+      }
+
+      // Revealing the toolbar during a press would interfere with text
+      // selection and note dragging.
+      if (event.buttons !== 0) return;
+
+      const side = edgeSideForPoint(rect, x, y);
+      if (!side) return;
+      // Note must be wide enough to fit the toolbar inside
+      const noteWidth = rect.right - rect.left;
+      if (noteWidth < TOOLBAR_WIDTH + EDGE_TOOLBAR_GAP * 2) return;
+
+      clearEdgeToolbarHide();
+      // Anchor the toolbar at the exact height the pointer crossed the edge.
+      showEdgeToolbar(side, rect, canvasRect, y);
+    },
+    [
+      activeNoteId,
+      applyEdgeToolbarPosition,
+      clearEdgeToolbarHide,
+      edgeToolbarEnabled,
+      scheduleEdgeToolbarHide,
+      showEdgeToolbar,
+    ],
+  );
+
+  useLayoutEffect(() => {
+    if (!edgeToolbar) return;
+    applyEdgeToolbarPosition();
+  }, [edgeToolbar, applyEdgeToolbarPosition]);
+
+  useEffect(() => {
+    if (edgeToolbarEnabled) return;
+    hideEdgeToolbar();
+  }, [edgeToolbarEnabled, hideEdgeToolbar]);
+
+  useEffect(() => () => clearEdgeToolbarHide(), [clearEdgeToolbarHide]);
+
+  useEffect(() => {
+    const handleWindowBlur = () => hideEdgeToolbar();
+    window.addEventListener('blur', handleWindowBlur);
+    return () => window.removeEventListener('blur', handleWindowBlur);
+  }, [hideEdgeToolbar]);
+
+  // Clicking anywhere other than the toolbar dismisses it immediately. The
+  // listener runs in the capture phase so it also clears the toolbar before a
+  // click that moves the caret or changes the selection.
+  useEffect(() => {
+    const handleDocumentPointerDown = (event: PointerEvent) => {
+      if (edgeToolbarSideRef.current === null) return;
+      const target = event.target;
+      if (target instanceof Node && edgeToolbarRef.current?.contains(target)) return;
+      // The download menu renders in a portal outside the toolbar; a click on
+      // one of its items must still run instead of unmounting the toolbar.
+      if (target instanceof Element && target.closest('.action-menu')) return;
+      hideEdgeToolbar();
+    };
+    document.addEventListener('pointerdown', handleDocumentPointerDown, true);
+    return () =>
+      document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
+  }, [hideEdgeToolbar]);
 
   const clearEditZoomTimer = useCallback(() => {
     if (editZoomTimerRef.current === null) return;
@@ -613,6 +928,7 @@ function CanvasSurface({
 
   const handleCanvasPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      handleEdgeToolbarPointerMove(event);
       const previousY = pointerRef.current.inside ? pointerRef.current.y : null;
       pointerRef.current = { x: event.clientX, y: event.clientY, inside: true };
       const target = event.target;
@@ -658,6 +974,7 @@ function CanvasSurface({
       canvasZoom,
       clearHoverHideTimer,
       editingNoteId,
+      handleEdgeToolbarPointerMove,
       scheduleTitlePanelHide,
     ],
   );
@@ -721,6 +1038,7 @@ function CanvasSurface({
       // Remember the exact single-click level so panning can restore the same
       // horizontal centering later without affecting any other zoom.
       focusZoomRef.current = { noteId, zoom };
+      setSingleClickFocus({ noteId, zoom });
       if (anchor) {
         if (canvasRect && viewportWidth > 0) {
           const flowPoint = screenToFlowPosition(anchor);
@@ -768,6 +1086,39 @@ function CanvasSurface({
   const handleZoomNote = useCallback((noteId: string, anchor?: EditAnchor) => {
     focusNoteRef.current(noteId, anchor);
   }, []);
+
+  /**
+   * The edge toolbar's zoom action reuses the single-click focus. It prefers
+   * the caret while editing and falls back to the toolbar's own position so
+   * the zoom keeps the area the user is looking at.
+   */
+  const handleEdgeToolbarZoom = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      if (!activeNoteId) return;
+      // The zoom recenters the note, so the edge placement no longer applies.
+      hideEdgeToolbar();
+      const caret = caretSelectionForNode(activeNoteId);
+      if (caret) {
+        handleZoomNote(activeNoteId, {
+          x: caret.rect.left + caret.rect.width / 2,
+          y: caret.rect.top + caret.rect.height / 2,
+        });
+        return;
+      }
+      const toolbar = event.currentTarget.closest('.note-anchored-toolbar');
+      const toolbarRect =
+        toolbar instanceof HTMLElement ? toolbar.getBoundingClientRect() : null;
+      if (toolbarRect && toolbarRect.height > 0) {
+        handleZoomNote(activeNoteId, {
+          x: toolbarRect.left + toolbarRect.width / 2,
+          y: toolbarRect.top + toolbarRect.height / 2,
+        });
+        return;
+      }
+      handleZoomNote(activeNoteId);
+    },
+    [activeNoteId, handleZoomNote, hideEdgeToolbar],
+  );
 
   const focusSearchMatch = useCallback(
     (match: CanvasSearchMatch) => {
@@ -1044,6 +1395,7 @@ function CanvasSurface({
     lastCanvasIdRef.current = canvas.id;
     pendingLayoutsRef.current.clear();
     focusZoomRef.current = null;
+    setSingleClickFocus(null);
     horizontalSnapGestureRef.current = false;
     snapLockRef.current = { x: null, y: null };
     setSnapGuides((current) => (current.length === 0 ? current : []));
@@ -1141,6 +1493,8 @@ function CanvasSurface({
           onLayoutChange: callbacks.onNoteLayoutChange,
           getLiveContent: callbacks.getLiveContent,
           onRegisterLiveContent: callbacks.onRegisterLiveContent,
+          singleClickFocusZoom:
+            singleClickFocus?.noteId === note.id ? singleClickFocus.zoom : null,
         };
         const imageNote = note.kind === 'image';
         const resizing = note.id === resizingNoteId;
@@ -1194,6 +1548,7 @@ function CanvasSurface({
           previous.data.fontSize === data.fontSize &&
           previous.data.leftPadding === data.leftPadding &&
           previous.data.defaultNoteWidth === data.defaultNoteWidth &&
+          previous.data.singleClickFocusZoom === data.singleClickFocusZoom &&
           previous.style?.width === style.width &&
           previous.style?.height === style.height;
         if (keepEditingNode) return previous;
@@ -1220,6 +1575,7 @@ function CanvasSurface({
     insertion,
     notes,
     setNodes,
+    singleClickFocus,
     settings.autosaveDelaySeconds,
     settings.defaultNoteWidth,
     settings.editorFontSize,
@@ -1436,10 +1792,15 @@ function CanvasSurface({
       // A programmatic viewport change (focus animation, a snap correction, or
       // restoring a canvas) is not a new user gesture, so it must not re-arm
       // the sticky zone and trap the pan.
-      if (event) horizontalSnapGestureRef.current = false;
+      if (event) {
+        horizontalSnapGestureRef.current = false;
+        // A pan or pinch moves the note under the pointer, so the captured
+        // edge geometry is stale; dismiss until the pointer finds an edge again.
+        hideEdgeToolbar();
+      }
       markViewportInteraction();
     },
-    [markViewportInteraction],
+    [hideEdgeToolbar, markViewportInteraction],
   );
 
   const handleMove: OnMove = useCallback(
@@ -1928,6 +2289,7 @@ function CanvasSurface({
       onPointerLeave={() => {
         pointerRef.current.inside = false;
         scheduleTitlePanelHide();
+        scheduleEdgeToolbarHide();
       }}
       onDoubleClick={handleCanvasDoubleClick}
       onDragOver={handleDragOver}
@@ -1997,7 +2359,7 @@ function CanvasSurface({
           </ViewportPortal>
         ) : null}
         <Panel position="top-right" className="canvas-fit-panel">
-          {compactInsertVisible ? (
+          {compactInsertVisible || edgeToolbarEnabled ? (
             <IconButton
               label="Insert selected text"
               size="sm"
@@ -2020,6 +2382,46 @@ function CanvasSurface({
           </IconButton>
         </Panel>
       </ReactFlow>
+      {edgeToolbar && activeNote && activeNote.id === edgeToolbar.noteId ? (
+        <div
+          ref={edgeToolbarRef}
+          className={classNames(
+            'note-anchored-toolbar',
+            'edge-note-toolbar',
+            `is-${edgeToolbar.side}`,
+          )}
+          onPointerEnter={clearEdgeToolbarHide}
+          onPointerLeave={(event) => {
+            // Moving from the toolbar back toward the note keeps it alive; the
+            // pointer move handler cancels this dismissal when it lands in the
+            // corridor between the two.
+            const anchor = edgeToolbarAnchorRef.current;
+            if (
+              anchor &&
+              edgeToolbarSideRef.current &&
+              edgeToolbarRetainsPoint(
+                anchor.cardRect,
+                edgeToolbarSideRef.current,
+                null,
+                event.clientX,
+                event.clientY,
+              )
+            ) {
+              return;
+            }
+            scheduleEdgeToolbarHide();
+          }}
+        >
+          <ActiveNoteToolbar
+            key={activeNote.id}
+            note={activeNote}
+            getLiveContent={getLiveContent}
+            onNoteAction={onNoteAction}
+            onZoomNote={handleEdgeToolbarZoom}
+            showInsertSelection={false}
+          />
+        </div>
+      ) : null}
       {titlePanelNote ? (
         <CanvasNoteTitlePanel
           key={titlePanelNote.id}
@@ -2184,6 +2586,14 @@ function NoteNode({ id, data, width, dragging }: NodeProps<NoteCanvasNode>) {
     screenX < canvasWidth &&
     screenY + screenHeight > 0 &&
     screenY < canvasHeight;
+  // While a note is edited at the zoom its single click established, the
+  // always-on toolbar is replaced by the edge-triggered one rendered by the
+  // canvas surface. Keeping it hidden here avoids showing both at once.
+  const edgeToolbarActive =
+    data.active &&
+    data.editing &&
+    data.singleClickFocusZoom !== null &&
+    Math.abs(viewport.zoom - data.singleClickFocusZoom) < 0.001;
 
   const handleResizeStart = useCallback<OnResizeStart>(
     () => {
@@ -2352,7 +2762,7 @@ function NoteNode({ id, data, width, dragging }: NodeProps<NoteCanvasNode>) {
 
   return (
     <>
-      {data.active && nodeVisible && !isInside ? (
+      {data.active && nodeVisible && !isInside && !edgeToolbarActive ? (
         <NodeToolbar
           isVisible
           position={toolbarPlacement === 'left' ? Position.Left : Position.Right}

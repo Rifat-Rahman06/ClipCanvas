@@ -173,6 +173,17 @@
   max-width: calc(100vw - 24px);
 }
 
+/* The edge-triggered toolbar floats above the canvas in screen space. Its
+   transform is written imperatively from the note's client rect, so it stays
+   aligned with the note at every zoom level without touching the note itself. */
+.edge-note-toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 26;
+  will-change: transform;
+}
+
 /* One continuous vertical container: the icons share a single raised card
    instead of each looking like a separate rectangular button. */
 .active-note-toolbar {

@@ -40,8 +40,13 @@ interface ActiveNoteToolbarProps {
   note: Note;
   getLiveContent: (noteId: string) => NoteContentSnapshot | null;
   onNoteAction: (noteId: string, action: NoteCardAction) => void;
-  onInsertSelection: () => void;
+  onInsertSelection?: () => void;
   onZoomNote: (event: MouseEvent<HTMLButtonElement>) => void;
+  /**
+   * The edge-triggered toolbar omits insertion because single-click zoom mode
+   * already exposes that action in the canvas fit panel.
+   */
+  showInsertSelection?: boolean;
 }
 
 /**
@@ -55,6 +60,7 @@ export function ActiveNoteToolbar({
   onNoteAction,
   onInsertSelection,
   onZoomNote,
+  showInsertSelection = true,
 }: ActiveNoteToolbarProps) {
   const { notify } = useToast();
 
@@ -162,13 +168,15 @@ export function ActiveNoteToolbar({
         event.stopPropagation();
       }}
     >
-      <IconButton
-        label="Insert selected text"
-        size="sm"
-        onClick={onInsertSelection}
-      >
-        <ClipboardCopy size={15} />
-      </IconButton>
+      {showInsertSelection && onInsertSelection ? (
+        <IconButton
+          label="Insert selected text"
+          size="sm"
+          onClick={onInsertSelection}
+        >
+          <ClipboardCopy size={15} />
+        </IconButton>
+      ) : null}
       <IconButton
         label={note.kind === 'image' ? 'Copy image' : 'Copy note as Markdown'}
         size="sm"
