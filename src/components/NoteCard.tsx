@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { Editor } from '@tiptap/react';
 import { TextSelection } from '@tiptap/pm/state';
+import { Pencil } from 'lucide-react';
 import { getAttachmentUrl } from '../services/db/attachments';
 import type {
   Note,
@@ -25,6 +26,7 @@ import {
 } from '../lib/richText';
 import { capturedTextToEditorInsertion } from '../lib/insertion';
 import { useToast } from '../state/ToastContext';
+import { useNoteTitleEditor } from '../hooks/useNoteTitleEditor';
 import { RichTextEditor } from './editor/RichTextEditor';
 
 export type NoteCardAction = 'move' | 'delete';
@@ -99,6 +101,26 @@ export function NoteCard({
   onCaretActivity,
 }: NoteCardProps) {
   const { notify } = useToast();
+  const titleRef = useRef(note.title);
+  const handleTitleCommit = useCallback((title: string) => {
+    // Remember a committed title immediately so the empty-note cleanup does
+    // not delete a note whose title was just saved.
+    titleRef.current = title;
+  }, []);
+  const handleTitleSaveError = useCallback(() => {
+    notify({ kind: 'error', message: 'This title could not be saved.' });
+  }, [notify]);
+  const displayTitle =
+    note.kind === 'image' && !note.title.trim()
+      ? 'Canvas image'
+      : noteDisplayTitle(note);
+  const titleEditor = useNoteTitleEditor({
+    note,
+    fallbackTitle: displayTitle,
+    onUpdateNote,
+    onSaveError: handleTitleSaveError,
+    onCommit: handleTitleCommit,
+  });
   const onCaretActivityRef = useRef(onCaretActivity);
   onCaretActivityRef.current = onCaretActivity;
   const editorRef = useRef<Editor | null>(null);
@@ -109,7 +131,6 @@ export function NoteCard({
     html: initialHtml,
     text: note.contentText ?? note.content,
   });
-  const titleRef = useRef(note.title);
   const unsupportedWarnedRef = useRef(false);
   const pendingRef = useRef<NotePatch>({});
   const saveTimerRef = useRef<number | null>(null);
@@ -191,6 +212,7 @@ export function NoteCard({
         discardTimerRef.current = null;
         if (discardedRef.current) return;
         if (contentRef.current.text.trim()) return;
+        if (titleRef.current.trim()) return;
         if (saveTimerRef.current !== null) {
           window.clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
@@ -562,7 +584,6 @@ export function NoteCard({
     return () => window.clearTimeout(timer);
   }, [active, editor, insertion, note.id, onInsertionApplied]);
 
-  const displayTitle = note.kind === 'image' ? 'Canvas image' : noteDisplayTitle(note);
   const showEditor = active && editing;
   const badge =
     editing || note.kind === 'image'
@@ -596,8 +617,9 @@ export function NoteCard({
         } as CSSProperties
       }
       onMouseDown={(event) => {
-        if (!editing) return;
         const target = event.target;
+        if (target instanceof Element && target.closest('.note-title')) return;
+        if (!editing) return;
         if (target instanceof Element && target.closest('.ProseMirror')) return;
         // Clicking the card's padding (or any part of the element outside the
         // editor) would move focus to the React Flow node wrapper and silently
@@ -674,6 +696,78 @@ export function NoteCard({
           {badge === 'new' ? 'New' : 'Updated'}
         </span>
       ) : null}
+      <div
+        className={classNames('note-title', titleEditor.editing && 'nodrag')}
+        onClick={(event) => {
+          // The header mirrors the note body: press-and-drag moves the note,
+          // and a click (not a drag) opens the title editor. React Flow stops
+          // the native mouse event before React sees it, so drags are detected
+          // through the article's `draggedRef` flag and suppressed here.
+          event.stopPropagation();
+          if (draggedRef.current) {
+            draggedRef.current = false;
+            return;
+          }
+          if (titleEditor.editing || event.detail > 1) {
+            clearClickTimer();
+            return;
+          }
+          clearClickTimer();
+          clickTimerRef.current = window.setTimeout(() => {
+            clickTimerRef.current = null;
+            titleEditor.begin();
+          }, 240);
+        }}
+        onDoubleClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          clearClickTimer();
+          draggedRef.current = false;
+          titleEditor.begin();
+        }}
+      >
+        {titleEditor.editing ? (
+          <input
+            ref={titleEditor.inputRef}
+            className="note-title-input"
+            value={titleEditor.draft}
+            onChange={(event) => titleEditor.updateDraft(event.target.value)}
+            onBlur={() => titleEditor.finish(true)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                titleEditor.finish(true);
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                titleEditor.finish(false);
+              }
+            }}
+            aria-label="Note title"
+            spellCheck={false}
+            maxLength={300}
+          />
+        ) : (
+          <button
+            type="button"
+            className="note-title-button"
+            title="Click to edit the note title"
+          >
+            <span
+              className={classNames(
+                'note-title-text',
+                !note.title.trim() && 'note-title-empty',
+              )}
+            >
+              {displayTitle}
+            </span>
+            <span className="note-title-edit" aria-hidden="true">
+              <Pencil size={13} />
+            </span>
+          </button>
+        )}
+      </div>
       <div
         className={classNames(
           'note-card-scroll',

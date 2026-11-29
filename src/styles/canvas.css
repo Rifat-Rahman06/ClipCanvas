@@ -325,7 +325,8 @@
   text-transform: uppercase;
   pointer-events: none;
   transform: scale(var(--note-badge-scale, 1));
-  transform-origin: top right;
+  /* Grow upward so a counter-scaled badge never spills into the title header. */
+  transform-origin: bottom right;
 }
 
 .note-badge-dot {
@@ -334,6 +335,244 @@
   border-radius: 50%;
   background: var(--on-accent);
   box-shadow: 0 0 0 1.5px var(--on-accent-soft);
+}
+
+/* Title header attached to the top of every note. Styled as an index-card
+   header: a solid paper strip sitting flush under the accent cap, one hairline
+   divider, a serif heading with real optical weight, and a pencil that only
+   appears on hover. It scales with the note like the body; the fixed panel
+   above takes over once the title gets too small to read. */
+.note-title {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  /* Match the note body's start so the heading and text share one left edge. */
+  padding: 0 8px 0 var(--note-left-padding, 8px);
+  border-bottom: 1px solid var(--line);
+  border-radius: 10px 10px 0 0;
+  background: var(--surface-muted);
+}
+
+/* On the charcoal palette a warm ivory band would read as a light patch, so
+   the header lifts slightly above the note's surface instead. */
+[data-theme='dark'] .note-title {
+  background: var(--surface-raised);
+}
+
+.note-card.is-image .note-title {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 4;
+}
+
+.note-title-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 2px;
+  border: none;
+  background: transparent;
+  color: var(--ink-900);
+  font-family: var(--font-note, var(--font-serif));
+  font-size: calc(var(--note-font-size, 16px) * 1.3);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-align: left;
+  /* The header inherits the card's cursor: grab while inactive, text once the
+     note is active or being edited, so it never reads as a live text field. */
+  cursor: inherit;
+}
+
+.note-card.is-active .note-title-button {
+  cursor: text;
+}
+
+.note-title-text {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-title-text.note-title-empty {
+  color: var(--ink-400);
+  font-style: italic;
+  font-weight: 500;
+}
+
+/* Ghost pencil button: invisible at rest so the heading stays calm, revealed
+   on hover/focus as a quiet square target. */
+.note-title-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  border-radius: var(--radius-xs);
+  color: var(--ink-400);
+  opacity: 0;
+  transition:
+    color var(--speed) var(--ease),
+    background var(--speed) var(--ease),
+    opacity var(--speed) var(--ease);
+}
+
+.note-title:hover .note-title-edit,
+.note-title:focus-within .note-title-edit {
+  opacity: 0.9;
+}
+
+.note-title:hover .note-title-edit {
+  color: var(--accent);
+}
+
+.note-title-edit:hover {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.note-title-input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 2px;
+  border: none;
+  background: transparent;
+  color: var(--ink-900);
+  font-family: var(--font-note, var(--font-serif));
+  font-size: calc(var(--note-font-size, 16px) * 1.3);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  outline: none;
+}
+
+/* Screen-space title panel shown while hovering an inactive note at a zoom
+   level where note text is unreadable. A compact floating pill centred below
+   the app top bar, reusing the canvas search field's visual language. */
+.canvas-note-title-panel {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: min(560px, calc(100% - 32px));
+  height: 36px;
+  padding: 0 5px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transform: translateX(-50%);
+  animation: canvas-note-title-panel-in 120ms var(--ease);
+}
+
+@keyframes canvas-note-title-panel-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -4px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.canvas-note-title-panel-kind {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--accent);
+}
+
+.canvas-note-title-panel-divider {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  background: var(--line-faint);
+}
+
+.canvas-note-title-panel-button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-900);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  line-height: 1.3;
+  text-align: left;
+  cursor: text;
+  transition:
+    background var(--speed) var(--ease),
+    border-color var(--speed) var(--ease);
+}
+
+.canvas-note-title-panel-button:hover {
+  border-color: var(--line-faint);
+  background: var(--surface-muted);
+}
+
+.canvas-note-title-panel-text {
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-note-title-panel-edit {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  opacity: 0.65;
+  transition:
+    color var(--speed) var(--ease),
+    opacity var(--speed) var(--ease);
+}
+
+.canvas-note-title-panel-button:hover .canvas-note-title-panel-edit {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.canvas-note-title-panel-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+  color: var(--ink-900);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  outline: none;
 }
 
 .note-card:not(.is-editing) {

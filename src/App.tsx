@@ -156,14 +156,19 @@ export default function App() {
 
   useEffect(() => {
     // Empty notes created by double-clicking the canvas only survive once they
-    // contain real text, so trim the transient set as soon as content arrives.
+    // contain real text or a title, so trim the transient set as soon as one
+    // arrives.
     setPendingEmptyNoteIds((current) => {
       if (current.size === 0) return current;
       const next = new Set<string>();
       for (const id of current) {
         const note = notes.find((item) => item.id === id);
         if (!note) continue;
-        if (!(note.contentText ?? '').trim() && !(note.contentHtml ?? '').replace(/<[^>]*>/g, '').trim()) {
+        if (
+          !note.title.trim() &&
+          !(note.contentText ?? '').trim() &&
+          !(note.contentHtml ?? '').replace(/<[^>]*>/g, '').trim()
+        ) {
           next.add(id);
         }
       }
@@ -661,18 +666,9 @@ export default function App() {
     setInsertion((current) => (current?.nonce === nonce ? null : current));
   }, []);
 
-  const handleNoteAction = useCallback(
-    (noteId: string, action: NoteMenuAction) => {
-      if (action === 'rename') {
-        workspace.openNote(noteId);
-        workspace.requestTitleFocus(noteId);
-        closeMobileSidebar();
-        return;
-      }
-      setNoteAction({ noteId, action });
-    },
-    [closeMobileSidebar, workspace],
-  );
+  const handleNoteAction = useCallback((noteId: string, action: NoteMenuAction) => {
+    setNoteAction({ noteId, action });
+  }, []);
 
   const handleDeleteNote = async () => {
     if (!activeNoteForAction || deletingNote) return;

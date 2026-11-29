@@ -77,6 +77,7 @@ import {
 } from '../lib/snapping';
 import { Button, IconButton } from './Button';
 import { ActiveNoteToolbar } from './ActiveNoteToolbar';
+import { CanvasNoteTitlePanel } from './CanvasNoteTitlePanel';
 import {
   NoteCard,
   type BeginEditOptions,
@@ -89,7 +90,8 @@ const CARET_VIEWPORT_MARGIN = 20;
 // Targets that must never start an empty-canvas note creation.
 const CANVAS_DOUBLE_CLICK_IGNORE =
   '.react-flow__node, .note-card, .note-anchored-toolbar, .react-flow__panel, ' +
-  '.canvas-empty, button, a, input, textarea, select, [contenteditable="true"]';
+  '.canvas-empty, .canvas-note-title-panel, button, a, input, textarea, select, ' +
+  '[contenteditable="true"]';
 
 // Single-click focus used to use one fixed zoom everywhere. In a full-size tab
 // that leaves most of the canvas empty, while a narrow side panel can clip a
@@ -105,6 +107,18 @@ const FOCUS_ZOOM_MAX = CANVAS_MAX_ZOOM;
 // horizontal center before manual panning snaps it back. The zones beside the
 // centered position act as the invisible sticky guides.
 const HORIZONTAL_SNAP_DISTANCE = 32;
+// Below this zoom level a note's 16px body text is too small to read, so the
+// fixed title panel takes over on hover.
+const TITLE_PANEL_MAX_ZOOM = 0.45;
+// Dismissal is deliberately quick; a longer grace period made the panel feel
+// stuck after the pointer left the note.
+const TITLE_PANEL_HIDE_DELAY_MS = 150;
+// While the pointer travels upward toward the panel, allow a longer
+// self-resetting grace period so crossing the canvas never hides it mid-trip.
+const TITLE_PANEL_TRAVEL_TIMEOUT_MS = 500;
+// The panel sits inside the top 56px of the canvas; entering this strip keeps
+// it alive without any timer.
+const TITLE_PANEL_HOVER_ZONE = 56;
 
 // The selected-element toolbar matches the canvas fit button: 26px raised
 // squares separated by 6px, with 15px icons. Keep its measured footprint here
@@ -488,6 +502,8 @@ function CanvasSurface({
   const [nodes, setNodes, onNodesChange] = useNodesState<NoteCanvasNode>([]);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [resizingNoteId, setResizingNoteId] = useState<string | null>(null);
+  const [hoveredNoteId, setHoveredNoteId] = useState<string | null>(null);
+  const [titlePanelEditing, setTitlePanelEditing] = useState(false);
   const {
     getNode,
     getNodes,
@@ -510,6 +526,9 @@ function CanvasSurface({
   const pressOriginRef = useRef<{ insideNote: boolean } | null>(null);
   const lastCanvasIdRef = useRef<string | null>(null);
   const editZoomTimerRef = useRef<number | null>(null);
+  const hoverHideTimerRef = useRef<number | null>(null);
+  const titlePanelEditingRef = useRef(false);
+  const titlePanelHoveredRef = useRef(false);
   const handledEditRequestRef = useRef(0);
   // The zoom and note established by single-click focus. Horizontal sticky
   // centering is available only at exactly that zoom level.
@@ -554,11 +573,117 @@ function CanvasSurface({
     [notes],
   );
 
+  const hoveredNote = hoveredNoteId
+    ? notes.find((note) => note.id === hoveredNoteId) ?? null
+    : null;
+  const titlePanelNote =
+    hoveredNote &&
+    hoveredNote.id !== activeNoteId &&
+    hoveredNote.id !== editingNoteId &&
+    (titlePanelEditing || canvasZoom <= TITLE_PANEL_MAX_ZOOM)
+      ? hoveredNote
+      : null;
+  const titlePanelVisible = Boolean(titlePanelNote);
+
   const clearEditZoomTimer = useCallback(() => {
     if (editZoomTimerRef.current === null) return;
     window.clearTimeout(editZoomTimerRef.current);
     editZoomTimerRef.current = null;
   }, []);
+
+  const clearHoverHideTimer = useCallback(() => {
+    if (hoverHideTimerRef.current === null) return;
+    window.clearTimeout(hoverHideTimerRef.current);
+    hoverHideTimerRef.current = null;
+  }, []);
+
+  const scheduleTitlePanelHide = useCallback(
+    (delay = TITLE_PANEL_HIDE_DELAY_MS) => {
+      if (titlePanelEditingRef.current || titlePanelHoveredRef.current) return;
+      clearHoverHideTimer();
+      hoverHideTimerRef.current = window.setTimeout(() => {
+        hoverHideTimerRef.current = null;
+        if (!titlePanelEditingRef.current && !titlePanelHoveredRef.current) {
+          setHoveredNoteId(null);
+        }
+      }, delay);
+    },
+    [clearHoverHideTimer],
+  );
+
+  const handleCanvasPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const previousY = pointerRef.current.inside ? pointerRef.current.y : null;
+      pointerRef.current = { x: event.clientX, y: event.clientY, inside: true };
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest('.canvas-note-title-panel')) {
+        clearHoverHideTimer();
+        return;
+      }
+      // While the panel is being edited, keep it pinned to the same note no
+      // matter what the pointer passes over.
+      if (titlePanelEditingRef.current) return;
+      const noteId =
+        target.closest<HTMLElement>('.react-flow__node-note')?.dataset.id ?? null;
+      if (!noteId) {
+        const canvasTop = canvasRef.current?.getBoundingClientRect().top ?? 0;
+        const inPanelZone =
+          event.clientY - canvasTop <= TITLE_PANEL_HOVER_ZONE;
+        if (inPanelZone) {
+          // The pointer is over the panel's strip; keep it available.
+          clearHoverHideTimer();
+        } else if (previousY !== null && event.clientY < previousY) {
+          // Moving upward toward the fixed panel: allow a longer grace period,
+          // but still hide if the pointer stops before reaching the strip.
+          scheduleTitlePanelHide(TITLE_PANEL_TRAVEL_TIMEOUT_MS);
+        } else {
+          scheduleTitlePanelHide();
+        }
+        return;
+      }
+      clearHoverHideTimer();
+      if (
+        canvasZoom > TITLE_PANEL_MAX_ZOOM ||
+        noteId === activeNoteId ||
+        noteId === editingNoteId
+      ) {
+        if (!titlePanelEditingRef.current) setHoveredNoteId(null);
+        return;
+      }
+      setHoveredNoteId((current) => (current === noteId ? current : noteId));
+    },
+    [
+      activeNoteId,
+      canvasZoom,
+      clearHoverHideTimer,
+      editingNoteId,
+      scheduleTitlePanelHide,
+    ],
+  );
+
+  const handleTitlePanelPointerEnter = useCallback(() => {
+    titlePanelHoveredRef.current = true;
+    clearHoverHideTimer();
+  }, [clearHoverHideTimer]);
+
+  const handleTitlePanelPointerLeave = useCallback(() => {
+    titlePanelHoveredRef.current = false;
+    scheduleTitlePanelHide();
+  }, [scheduleTitlePanelHide]);
+
+  const handleTitlePanelEditingChange = useCallback(
+    (editing: boolean) => {
+      titlePanelEditingRef.current = editing;
+      setTitlePanelEditing(editing);
+      if (editing) {
+        clearHoverHideTimer();
+      } else if (!titlePanelHoveredRef.current) {
+        scheduleTitlePanelHide();
+      }
+    },
+    [clearHoverHideTimer, scheduleTitlePanelHide],
+  );
 
   const focusNote = useCallback(
     (noteId: string, anchor?: EditAnchor) => {
@@ -924,12 +1049,56 @@ function CanvasSurface({
     setSnapGuides((current) => (current.length === 0 ? current : []));
     setEditingNoteId(null);
     setResizingNoteId(null);
+    setHoveredNoteId(null);
+    setTitlePanelEditing(false);
+    titlePanelEditingRef.current = false;
+    titlePanelHoveredRef.current = false;
     clearEditZoomTimer();
+    clearHoverHideTimer();
     void setViewport(canvas.viewport ?? { x: 0, y: 0, zoom: 1 });
     // The saved viewport is intentionally read only when the canvas changes.
     // Saving a pan or zoom updates canvas.viewport without resetting the view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvas.id, clearEditZoomTimer, setViewport]);
+  }, [canvas.id, clearEditZoomTimer, clearHoverHideTimer, setViewport]);
+
+  useEffect(() => {
+    if (
+      hoveredNoteId &&
+      (hoveredNoteId === activeNoteId || hoveredNoteId === editingNoteId)
+    ) {
+      setHoveredNoteId(null);
+      setTitlePanelEditing(false);
+      titlePanelEditingRef.current = false;
+      titlePanelHoveredRef.current = false;
+    }
+  }, [activeNoteId, editingNoteId, hoveredNoteId]);
+
+  useEffect(() => {
+    if (!hoveredNoteId) return;
+    if (notes.some((note) => note.id === hoveredNoteId)) return;
+    setHoveredNoteId(null);
+    setTitlePanelEditing(false);
+    titlePanelEditingRef.current = false;
+    titlePanelHoveredRef.current = false;
+  }, [hoveredNoteId, notes]);
+
+  useEffect(() => {
+    if (canvasZoom > TITLE_PANEL_MAX_ZOOM && !titlePanelEditingRef.current) {
+      setHoveredNoteId(null);
+    }
+  }, [canvasZoom]);
+
+  useEffect(() => {
+    if (titlePanelVisible) return;
+    // The panel can unmount while the pointer is still over it (zoom change,
+    // note deleted, canvas switch). Browsers do not dispatch pointerleave for
+    // an unmounted element, so clear the stale hover/editing guards here.
+    titlePanelHoveredRef.current = false;
+    titlePanelEditingRef.current = false;
+    setTitlePanelEditing(false);
+  }, [titlePanelVisible]);
+
+  useEffect(() => () => clearHoverHideTimer(), [clearHoverHideTimer]);
 
   useEffect(() => {
     setNodes((current) => {
@@ -1570,7 +1739,7 @@ function CanvasSurface({
       if (
         target instanceof Element &&
         target.closest(
-          '.note-card, .note-anchored-toolbar, input, textarea, select, [contenteditable="true"]',
+          '.note-card, .canvas-note-title-panel, .note-anchored-toolbar, input, textarea, select, [contenteditable="true"]',
         )
       ) {
         return;
@@ -1614,7 +1783,8 @@ function CanvasSurface({
 
   const handleDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
     const target = event.target;
-    if (target instanceof Element && target.closest('.note-card')) return;
+    if (target instanceof Element && target.closest('.note-card, .canvas-note-title-panel'))
+      return;
     if ([...event.dataTransfer.items].some((item) => item.kind === 'file')) {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'copy';
@@ -1623,7 +1793,8 @@ function CanvasSurface({
 
   const handleDrop = (event: ReactDragEvent<HTMLDivElement>) => {
     const target = event.target;
-    if (target instanceof Element && target.closest('.note-card')) return;
+    if (target instanceof Element && target.closest('.note-card, .canvas-note-title-panel'))
+      return;
     const images = [...event.dataTransfer.files].filter((file) =>
       file.type.startsWith('image/'),
     );
@@ -1753,11 +1924,10 @@ function CanvasSurface({
       className="canvas-view"
       ref={canvasRef}
       onPointerDownCapture={handleCanvasPointerDownCapture}
-      onPointerMove={(event) => {
-        pointerRef.current = { x: event.clientX, y: event.clientY, inside: true };
-      }}
+      onPointerMoveCapture={handleCanvasPointerMove}
       onPointerLeave={() => {
         pointerRef.current.inside = false;
+        scheduleTitlePanelHide();
       }}
       onDoubleClick={handleCanvasDoubleClick}
       onDragOver={handleDragOver}
@@ -1850,6 +2020,16 @@ function CanvasSurface({
           </IconButton>
         </Panel>
       </ReactFlow>
+      {titlePanelNote ? (
+        <CanvasNoteTitlePanel
+          key={titlePanelNote.id}
+          note={titlePanelNote}
+          onUpdateNote={onUpdateNote}
+          onEditingChange={handleTitlePanelEditingChange}
+          onPointerEnter={handleTitlePanelPointerEnter}
+          onPointerLeave={handleTitlePanelPointerLeave}
+        />
+      ) : null}
       {searchOpen ? (
         <div className="canvas-search" role="search" aria-label="Find in this canvas">
           <Search size={15} className="canvas-search-icon" aria-hidden="true" />

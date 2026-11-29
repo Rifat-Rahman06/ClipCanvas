@@ -25,7 +25,6 @@ export function useWorkspace(canvases: Canvas[] | null, notes: Note[] | null) {
   const [workspace, setWorkspace] = useState<WorkspaceState>(EMPTY_WORKSPACE);
   const [loaded, setLoaded] = useState(false);
   const [view, setView] = useState<WorkspaceView>('canvas');
-  const [titleFocus, setTitleFocus] = useState<FocusRequest | null>(null);
   const [revealRequest, setRevealRequest] = useState<FocusRequest | null>(null);
   const [editRequest, setEditRequest] = useState<EditRequest | null>(null);
   const saveTimer = useRef<number | null>(null);
@@ -194,10 +193,6 @@ export function useWorkspace(canvases: Canvas[] | null, notes: Note[] | null) {
     setWorkspace((current) => ({ ...current, activeNoteId: null }));
   }, []);
 
-  const requestTitleFocus = useCallback((noteId: string) => {
-    setTitleFocus((current) => ({ noteId, nonce: (current?.nonce ?? 0) + 1 }));
-  }, []);
-
   const requestEdit = useCallback(
     (noteId: string, options?: { zoom?: boolean; anchor?: { x: number; y: number } }) => {
       setEditRequest((current) => ({
@@ -224,7 +219,6 @@ export function useWorkspace(canvases: Canvas[] | null, notes: Note[] | null) {
     activeNoteId: workspace.activeNoteId,
     activeProjectId: workspace.activeProjectId,
     view,
-    titleFocus,
     revealRequest,
     editRequest,
     openCanvas,
@@ -234,7 +228,6 @@ export function useWorkspace(canvases: Canvas[] | null, notes: Note[] | null) {
     openNote,
     clearActiveNote,
     closeTab,
-    requestTitleFocus,
     requestEdit,
     openUtility,
     returnToCanvases,

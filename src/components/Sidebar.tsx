@@ -6,7 +6,6 @@ import {
   Image as ImageIcon,
   Layers,
   LockKeyhole,
-  Pencil,
   Settings,
   Trash2,
   X,
@@ -19,7 +18,7 @@ import { Brand } from './Brand';
 import { IconButton } from './Button';
 import { ActionMenu } from './ActionMenu';
 
-export type NoteMenuAction = 'rename' | 'move' | 'delete';
+export type NoteMenuAction = 'move' | 'delete';
 export type CanvasMenuAction = 'delete';
 
 interface SidebarProps {
@@ -187,11 +186,6 @@ export function Sidebar({
                             <ActionMenu
                               label={`Actions for ${noteDisplayTitle(note)}`}
                               items={[
-                                {
-                                  label: 'Rename',
-                                  icon: Pencil,
-                                  onSelect: () => onNoteAction(note.id, 'rename'),
-                                },
                                 {
                                   label: 'Move to canvas',
                                   icon: FolderInput,
