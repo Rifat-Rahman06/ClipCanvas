@@ -793,13 +793,12 @@ function CanvasSurface({
     if (!toolbar || !anchor || !side) return;
 
     const { cardRect, canvasRect, crossingY } = anchor;
-    const halfHeight = Math.max(
-      1,
-      (toolbar.offsetHeight || TOOLBAR_HALF_HEIGHT * 2) / 2,
-    );
+    const toolbarWidth = toolbar.offsetWidth || TOOLBAR_WIDTH;
+    const toolbarHeight = toolbar.offsetHeight || TOOLBAR_HALF_HEIGHT * 2;
+    const halfHeight = Math.max(1, toolbarHeight / 2);
     // The toolbar is centered on the height where the pointer crossed the
     // edge, clamped so it can never leave the canvas at the top or bottom.
-    const localY = Math.min(
+    let localY = Math.min(
       Math.max(halfHeight, crossingY - canvasRect.top),
       Math.max(halfHeight, canvasRect.height - halfHeight),
     );
@@ -808,6 +807,33 @@ function CanvasSurface({
       side === 'right'
         ? cardRect.right - canvasRect.left - TOOLBAR_WIDTH - EDGE_TOOLBAR_GAP
         : cardRect.left - canvasRect.left + TOOLBAR_WIDTH + EDGE_TOOLBAR_GAP;
+
+    // The Insert selected text and Fit canvas to view controls share the
+    // top-right canvas panel. Keep the whole edge triggerable, but when the
+    // centered position would cover that panel, slide the toolbar just below
+    // it. Every other position keeps the existing behavior.
+    const controls = canvasRef.current?.querySelector<HTMLElement>(
+      '.canvas-fit-panel',
+    );
+    if (controls) {
+      const controlsRect = controls.getBoundingClientRect();
+      const toolbarLeft =
+        canvasRect.left + localX - (side === 'left' ? toolbarWidth : 0);
+      const toolbarTop = canvasRect.top + localY - halfHeight;
+      const overlapsControls =
+        toolbarLeft < controlsRect.right &&
+        toolbarLeft + toolbarWidth > controlsRect.left &&
+        toolbarTop < controlsRect.bottom &&
+        toolbarTop + toolbarHeight > controlsRect.top;
+      if (overlapsControls) {
+        const belowControls =
+          controlsRect.bottom - canvasRect.top + EDGE_TOOLBAR_GAP + halfHeight;
+        localY = Math.min(
+          Math.max(halfHeight, belowControls),
+          Math.max(halfHeight, canvasRect.height - halfHeight),
+        );
+      }
+    }
 
     toolbar.style.transform =
       side === 'right'
