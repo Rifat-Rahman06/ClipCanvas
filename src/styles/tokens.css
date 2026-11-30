@@ -122,32 +122,31 @@
   --speed: 150ms;
 }
 
-/* A neutral charcoal palette rather than pure black: #303030 surfaces with
-   soft off-white text for long reading sessions, and a brighter green accent
-   so interactive elements stay recognizable on dark backgrounds. */
+/* VS Code Dark+ charcoal surfaces with off-white text and ClipCanvas's
+   signature green accent in place of the original blue. */
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-app: #303030;
-  --bg-sidebar: #2a2a2a;
-  --bg-sidebar-deep: #252525;
-  --surface: #363636;
-  --surface-raised: #3d3d3d;
-  --surface-muted: #333333;
-  --surface-sunken: #2b2b2b;
-  --paper: #383838;
+  --bg-app: #1e1e1e;
+  --bg-sidebar: #191919;
+  --bg-sidebar-deep: #141414;
+  --surface: #252526;
+  --surface-raised: #2d2d30;
+  --surface-muted: #212122;
+  --surface-sunken: #1f1f1f;
+  --paper: #282829;
 
-  --ink-900: #ededed;
-  --ink-800: #e3e3e3;
-  --ink-700: #c8c8c8;
-  --ink-600: #b2b2b2;
-  --ink-500: #9b9b9b;
-  --ink-400: #828282;
-  --ink-300: #676767;
+  --ink-900: #d4d4d4;
+  --ink-800: #bfbfbf;
+  --ink-700: #a3a3a3;
+  --ink-600: #8b8b8b;
+  --ink-500: #727273;
+  --ink-400: #5d5d5e;
+  --ink-300: #4c4c4c;
 
-  --line: #424242;
-  --line-strong: #4e4e4e;
-  --line-faint: #3a3a3a;
+  --line: #414142;
+  --line-strong: #4f4f50;
+  --line-faint: #373737;
   --line-edge: #5a5a5a;
 
   --accent: #58ab8d;
@@ -165,25 +164,25 @@
   --snap-guide: #45a084;
 
   --on-accent: #10211b;
-  --on-danger: #2a1210;
+  --on-danger: #270b0b;
   --on-accent-soft: rgba(16, 33, 27, 0.32);
 
-  --danger: #e28078;
-  --danger-hover: #ec948c;
-  --danger-soft: #37211f;
-  --danger-line: #4d2c28;
-  --danger-bg: #2b1d1b;
-  --danger-tint-hover: rgba(226, 128, 120, 0.14);
+  --danger: #f44747;
+  --danger-hover: #f55d5d;
+  --danger-soft: #452525;
+  --danger-line: #622b2b;
+  --danger-bg: #332222;
+  --danger-tint-hover: rgba(244, 71, 71, 0.14);
 
-  --warning: #d9a955;
-  --warning-soft: #33280f;
-  --warning-line: #4a3a1c;
-  --warning-bg: #2b2415;
+  --warning: #cca700;
+  --warning-soft: #3d3719;
+  --warning-line: #594d14;
+  --warning-bg: #2f2c1b;
 
-  --success: #6cc79a;
-  --success-soft: #1f3329;
-  --success-line: #2d493a;
-  --success-bg: #1b2b23;
+  --success: #89d185;
+  --success-soft: #313e31;
+  --success-line: #40573f;
+  --success-bg: #293028;
 
   --tint-hover: rgba(255, 255, 255, 0.06);
   --tint-active: rgba(255, 255, 255, 0.095);
@@ -192,23 +191,23 @@
   --overlay: rgba(0, 0, 0, 0.58);
   --overlay-soft: rgba(0, 0, 0, 0.5);
 
-  --scrollbar-thumb: #4a4a4a;
+  --scrollbar-thumb: #4f4f50;
   --scrollbar-thumb-hover: #5a5a5a;
 
-  --placeholder: #7c7c7c;
-  --placeholder-strong: #878787;
+  --placeholder: #747474;
+  --placeholder-strong: #7d7d7d;
   --link-underline: #4f7e6b;
 
-  --topbar-to: #363636;
-  --dialog-footer-to: #2c2c2c;
-  --field-hover-bg: #3b3b3b;
-  --sidebar-footer-bg: rgba(42, 42, 42, 0.82);
+  --topbar-to: #252526;
+  --dialog-footer-to: #222222;
+  --field-hover-bg: #2d2d2e;
+  --sidebar-footer-bg: rgba(25, 25, 25, 0.82);
 
-  --tooltip-bg: #1c1c1c;
-  --tooltip-ink: #ededed;
+  --tooltip-bg: #111111;
+  --tooltip-ink: #d4d4d4;
 
-  --mark-bg: #5a4a17;
-  --mark-ink: #f3e8b8;
+  --mark-bg: #726245;
+  --mark-ink: #f8f7f6;
   --note-highlight-ink: #241f10;
 
   --search-hl-all: rgba(239, 201, 104, 0.32);
