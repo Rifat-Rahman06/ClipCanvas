@@ -186,7 +186,7 @@ export function CanvasTabs({
                 onSelect: onRenameCanvas,
               },
               {
-                label: 'Import Note',
+                label: 'Import Notes',
                 icon: FileUp,
                 separatorBefore: true,
                 onSelect: onImportNote,

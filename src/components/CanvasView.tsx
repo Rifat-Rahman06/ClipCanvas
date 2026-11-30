@@ -51,6 +51,7 @@ import {
   Plus,
   Scan,
   Search,
+  Trash2,
   StickyNote,
   X,
 } from 'lucide-react';
@@ -542,7 +543,12 @@ interface CanvasViewProps {
   settings: AppSettings;
   activeNoteId: string | null;
   insertion: NoteInsertion | null;
-  revealRequest: { noteId: string; nonce: number } | null;
+  revealRequest: {
+    noteId: string;
+    nonce: number;
+    /** The vertical point the viewport should center on. */
+    verticalAnchor?: 'center' | 'top';
+  } | null;
   editRequest: {
     noteId: string;
     nonce: number;
@@ -561,6 +567,7 @@ interface CanvasViewProps {
   onInsertSelection: () => void;
   onInsertionApplied: (nonce: number) => void;
   onNoteAction: (noteId: string, action: NoteCardAction) => void;
+  onDeleteNotes: (noteIds: string[]) => void;
   onActivate: (noteId: string) => void;
   onAddNote: () => void;
   onCanvasImage: (file: File, position: { x: number; y: number }) => void;
@@ -603,6 +610,7 @@ function CanvasSurface({
   onInsertSelection,
   onInsertionApplied,
   onNoteAction,
+  onDeleteNotes,
   onActivate,
   onAddNote,
   onCanvasImage,
@@ -1903,16 +1911,19 @@ function CanvasSurface({
         node.measured?.height ?? node.height ?? node.style?.height ?? 340,
       );
       const centerX = node.position.x + (Number.isFinite(width) ? width : 430) / 2;
-      const centerY = node.position.y + (Number.isFinite(height) ? height : 340) / 2;
+      const focusY =
+        revealRequest.verticalAnchor === 'top'
+          ? node.position.y
+          : node.position.y + (Number.isFinite(height) ? height : 340) / 2;
       const zoom = Math.max(0.55, Math.min(1, getZoom()));
       if (
         !Number.isFinite(centerX) ||
-        !Number.isFinite(centerY) ||
+        !Number.isFinite(focusY) ||
         !Number.isFinite(zoom)
       ) {
         return;
       }
-      void setCenter(centerX, centerY, {
+      void setCenter(centerX, focusY, {
         zoom,
         duration: 360,
       });
@@ -2630,17 +2641,23 @@ function CanvasSurface({
       </ReactFlow>
       {showMultiSelectionToolbar ? (
         <div
-          className="canvas-multi-select-toolbar"
+          className="canvas-multi-select-toolbar active-note-toolbar"
           role="toolbar"
-          aria-label="Selected elements"
+          aria-label={`${selectedNodeIds.length} selected elements`}
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();
           }}
         >
-          <span className="canvas-multi-select-count" aria-live="polite">
-            {selectedNodeIds.length} selected
+          <span
+            className="canvas-multi-select-count"
+            aria-live="polite"
+            title={`${selectedNodeIds.length} selected`}
+          >
+            {selectedNodeIds.length}
+            <span className="sr-only"> selected</span>
           </span>
+          <span className="active-note-toolbar-separator" aria-hidden="true" />
           <ActionMenu
             label={
               batchExporting
@@ -2648,7 +2665,6 @@ function CanvasSurface({
                 : 'Download selected elements'
             }
             size="sm"
-            buttonClassName="canvas-multi-select-download"
             trigger={<Download size={15} />}
             items={[
               {
@@ -2665,6 +2681,15 @@ function CanvasSurface({
               },
             ]}
           />
+          <span className="active-note-toolbar-separator" aria-hidden="true" />
+          <IconButton
+            label="Delete selected elements"
+            variant="danger"
+            size="sm"
+            onClick={() => onDeleteNotes([...selectedNodeIds])}
+          >
+            <Trash2 size={15} />
+          </IconButton>
         </div>
       ) : null}
       {edgeToolbar && activeNote && activeNote.id === edgeToolbar.noteId ? (

@@ -7,6 +7,8 @@ export type WorkspaceView = 'canvas' | 'search' | 'settings';
 interface FocusRequest {
   noteId: string;
   nonce: number;
+  /** The vertical point the viewport should center on. */
+  verticalAnchor?: 'center' | 'top';
 }
 
 interface EditRequest extends FocusRequest {
@@ -137,7 +139,13 @@ export function useWorkspace(canvases: Canvas[] | null, notes: Note[] | null) {
   );
 
   const selectNote = useCallback(
-    (noteId: string, openTab = true, canvasIdOverride?: string, reveal = true) => {
+    (
+      noteId: string,
+      openTab = true,
+      canvasIdOverride?: string,
+      reveal = true,
+      revealAnchor: 'center' | 'top' = 'center',
+    ) => {
       const note = notes?.find((item) => item.id === noteId) ?? null;
       const canvasId = canvasIdOverride ?? note?.canvasId ?? null;
       const canvas = canvasId
@@ -156,7 +164,11 @@ export function useWorkspace(canvases: Canvas[] | null, notes: Note[] | null) {
       // Clicking an element on the canvas should not move the viewport; the
       // reveal request is only for opening a note from outside the canvas.
       if (reveal) {
-        setRevealRequest((current) => ({ noteId, nonce: (current?.nonce ?? 0) + 1 }));
+        setRevealRequest((current) => ({
+          noteId,
+          nonce: (current?.nonce ?? 0) + 1,
+          verticalAnchor: revealAnchor,
+        }));
       }
       setView('canvas');
     },

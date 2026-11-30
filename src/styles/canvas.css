@@ -1097,47 +1097,33 @@
   display: none;
 }
 
+/* The multi-selection toolbar mirrors the single-note toolbar's continuous
+   vertical card and sits at the middle of the canvas's right edge. */
 .canvas-multi-select-toolbar {
   position: absolute;
-  bottom: 18px;
-  left: 50%;
+  top: 50%;
+  right: 18px;
   z-index: 28;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 5px 6px 5px 13px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-md);
-  transform: translateX(-50%);
+  transform: translateY(-50%);
 }
 
 .canvas-multi-select-count {
-  color: var(--ink-500);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
   font-family: var(--font-ui);
   font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .canvas-multi-select-toolbar .menu-anchor {
   display: inline-flex;
-}
-
-.canvas-multi-select-download.icon-btn {
-  width: 30px;
-  height: 30px;
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: var(--shadow-sm);
-}
-
-.canvas-multi-select-download.icon-btn:hover:not(:disabled),
-.canvas-multi-select-download.icon-btn.is-active {
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
-  color: var(--on-accent);
 }

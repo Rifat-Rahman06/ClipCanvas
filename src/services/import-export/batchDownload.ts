@@ -1,4 +1,5 @@
 import { safeDownloadName } from './download';
+import { showRememberedDirectoryPicker } from './pickerLocation';
 
 export const BATCH_EXPORT_JOB_KEY = 'clipcanvas.batchExport.pending';
 export const BATCH_EXPORT_QUERY_PARAM = 'batch-export';
@@ -291,10 +292,7 @@ export async function requestBatchExport(
     );
   }
 
-  const directory = await window.showDirectoryPicker!({
-    id: BATCH_EXPORT_PICKER_ID,
-    mode: 'readwrite',
-  });
+  const directory = await showRememberedDirectoryPicker(BATCH_EXPORT_PICKER_ID);
   const permission = await resolveDirectoryWritePermission(directory, true);
   if (permission !== 'granted') {
     throw new Error('ClipCanvas needs permission to save files in that folder.');

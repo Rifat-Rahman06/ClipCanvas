@@ -4,6 +4,7 @@ import {
   DEFAULT_NOTE_WIDTH_DEFAULT,
   type Canvas,
   type ImportResult,
+  type Note,
   type NoteInsertion,
 } from './types';
 import { classNames, noteDisplayTitle, titleFromSelection } from './lib/utils';
@@ -63,6 +64,8 @@ export default function App() {
   } | null>(null);
   const [canvasToDeleteId, setCanvasToDeleteId] = useState<string | null>(null);
   const [deletingNote, setDeletingNote] = useState(false);
+  const [selectionDeleteIds, setSelectionDeleteIds] = useState<string[] | null>(null);
+  const [deletingSelection, setDeletingSelection] = useState(false);
   const [deletingCanvas, setDeletingCanvas] = useState(false);
   const [creatingNote, setCreatingNote] = useState(false);
   const creatingNoteRef = useRef(false);
@@ -550,48 +553,94 @@ export default function App() {
     input.click();
   }, [activeCanvas, notify]);
 
-  const handleNoteImportFile = useCallback(
-    async (file: File) => {
-      if (!activeCanvas || importingNoteRef.current) return;
-      const extension = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? '';
-      if (extension !== 'md' && extension !== 'txt') {
+  const handleNoteImportFiles = useCallback(
+    async (files: File[]) => {
+      if (!activeCanvas || importingNoteRef.current || files.length === 0) return;
+      const supported = files.filter((file) => /\.(md|txt)$/i.test(file.name));
+      if (supported.length === 0) {
         notify({
           kind: 'error',
-          message: 'Only .md and .txt files can be imported as a note.',
+          message: 'Only .md and .txt files can be imported as notes.',
         });
         return;
       }
+
       importingNoteRef.current = true;
+      let imported = 0;
+      let empty = 0;
+      let failed = 0;
+      let lastNote: Note | null = null;
       try {
-        const text = await file.text();
-        if (!text.trim()) {
-          notify({ kind: 'info', message: 'That file has no text to import.' });
-          return;
+        for (const file of supported) {
+          try {
+            const text = await file.text();
+            if (!text.trim()) {
+              empty += 1;
+              continue;
+            }
+            const extension = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? '';
+            const title = file.name.replace(/\.(md|txt)$/i, '').trim().slice(0, 300);
+            // A text file is literal prose, so it goes through the same
+            // plain-text converter the paste path uses. Markdown keeps its
+            // source and lets the repository render it. Each note is created
+            // without a layout so the repository applies its normal free-space
+            // placement, which keeps every imported note separated.
+            const html = extension === 'txt' ? plainTextToHtml(text) : null;
+            const note = await notebook.createNote({
+              projectId: activeCanvas.projectId,
+              canvasId: activeCanvas.id,
+              title,
+              content: html ? serializeNoteSource(html) : text,
+              ...(html ? { contentHtml: html } : {}),
+              browserCapture: true,
+            });
+            lastNote = note;
+            imported += 1;
+          } catch {
+            failed += 1;
+          }
         }
-        const title = file.name.replace(/\.(md|txt)$/i, '').trim().slice(0, 300);
-        // A text file is literal prose, so it goes through the same plain-text
-        // converter the paste path uses. Markdown keeps its source and lets the
-        // repository render it. Either way the note gets the default free-space
-        // layout, and the New badge stays until the note is opened.
-        const html = extension === 'txt' ? plainTextToHtml(text) : null;
-        const note = await notebook.createNote({
-          projectId: activeCanvas.projectId,
-          canvasId: activeCanvas.id,
-          title,
-          content: html ? serializeNoteSource(html) : text,
-          ...(html ? { contentHtml: html } : {}),
-          browserCapture: true,
-        });
-        workspace.selectNote(note.id, true, note.canvasId);
-        notify({ kind: 'success', message: `Imported “${title || 'note'}”.` });
-      } catch (error) {
-        notify({
-          kind: 'error',
-          message: error instanceof Error ? error.message : 'That note could not be imported.',
-        });
       } finally {
         importingNoteRef.current = false;
       }
+
+      if (lastNote) {
+        workspace.selectNote(lastNote.id, true, lastNote.canvasId, true, 'top');
+      }
+
+      const skipped = files.length - supported.length + empty;
+      if (imported === 0) {
+        notify({
+          kind: failed > 0 ? 'error' : 'info',
+          message:
+            failed > 0
+              ? 'Those notes could not be imported.'
+              : 'Those files have no text to import.',
+        });
+        return;
+      }
+
+      if (failed > 0) {
+        notify({
+          kind: 'error',
+          message: `Imported ${imported} ${
+            imported === 1 ? 'element' : 'elements'
+          }; ${failed} ${failed === 1 ? 'file' : 'files'} could not be imported.`,
+        });
+        return;
+      }
+
+      notify({
+        kind: skipped > 0 ? 'info' : 'success',
+        message:
+          skipped > 0
+            ? `Imported ${imported} ${
+                imported === 1 ? 'element' : 'elements'
+              }; skipped ${skipped} unsupported or empty ${
+                skipped === 1 ? 'file' : 'files'
+              }.`
+            : `Imported ${imported} ${imported === 1 ? 'element' : 'elements'}.`,
+      });
     },
     [activeCanvas, notebook, notify, workspace],
   );
@@ -685,6 +734,56 @@ export default function App() {
       });
     } finally {
       setDeletingNote(false);
+    }
+  };
+
+  const handleDeleteSelectedNotes = async () => {
+    if (!selectionDeleteIds || selectionDeleteIds.length === 0 || deletingSelection) return;
+    const ids = [...selectionDeleteIds];
+    setDeletingSelection(true);
+    const deletedIds: string[] = [];
+    let firstError: unknown = null;
+    try {
+      for (const id of ids) {
+        try {
+          await notebook.deleteNote(id);
+          deletedIds.push(id);
+        } catch (error) {
+          if (!firstError) firstError = error;
+        }
+      }
+
+      if (workspace.activeNoteId && deletedIds.includes(workspace.activeNoteId)) {
+        workspace.clearActiveNote();
+      }
+
+      if (deletedIds.length === 0) {
+        notify({
+          kind: 'error',
+          message:
+            firstError instanceof Error
+              ? firstError.message
+              : 'The selected elements could not be deleted.',
+        });
+        return;
+      }
+
+      if (deletedIds.length === ids.length) {
+        notify({
+          kind: 'success',
+          message: `Deleted ${deletedIds.length} ${
+            deletedIds.length === 1 ? 'element' : 'elements'
+          }.`,
+        });
+      } else {
+        notify({
+          kind: 'info',
+          message: `Deleted ${deletedIds.length} of ${ids.length} selected elements.`,
+        });
+      }
+      setSelectionDeleteIds(null);
+    } finally {
+      setDeletingSelection(false);
     }
   };
 
@@ -855,6 +954,7 @@ export default function App() {
               onInsertSelection={() => void handleInsertSelection()}
               onInsertionApplied={handleInsertionApplied}
               onNoteAction={(noteId, action) => setNoteAction({ noteId, action })}
+              onDeleteNotes={(noteIds) => setSelectionDeleteIds(noteIds)}
               onActivate={activateCanvasNote}
               onAddNote={() => void handleCreateNote(activeCanvas.id)}
               onCanvasImage={(file, position) => void handleCanvasImage(file, position)}
@@ -914,12 +1014,13 @@ export default function App() {
         ref={noteImportInputRef}
         type="file"
         accept=".md,.txt,text/markdown,text/plain"
+        multiple
         className="sr-only"
         tabIndex={-1}
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          const files = Array.from(event.target.files ?? []);
           event.target.value = '';
-          if (file) void handleNoteImportFile(file);
+          if (files.length > 0) void handleNoteImportFiles(files);
         }}
       />
 
@@ -933,6 +1034,28 @@ export default function App() {
           if (!deletingNote) setNoteAction(null);
         }}
         onConfirm={() => void handleDeleteNote()}
+      />
+
+      <ConfirmDialog
+        open={Boolean(selectionDeleteIds && selectionDeleteIds.length > 0)}
+        title={
+          (selectionDeleteIds?.length ?? 0) === 1
+            ? 'Delete the selected element?'
+            : `Delete ${selectionDeleteIds?.length ?? 0} selected elements?`
+        }
+        description={
+          (selectionDeleteIds?.length ?? 0) === 1
+            ? 'The selected element and its content will be permanently removed. Closing a canvas tab never deletes a note.'
+            : 'The selected elements and their content will be permanently removed. Closing a canvas tab never deletes a note.'
+        }
+        confirmLabel={
+          (selectionDeleteIds?.length ?? 0) === 1 ? 'Delete element' : 'Delete elements'
+        }
+        busy={deletingSelection}
+        onClose={() => {
+          if (!deletingSelection) setSelectionDeleteIds(null);
+        }}
+        onConfirm={() => void handleDeleteSelectedNotes()}
       />
 
       <ConfirmDialog

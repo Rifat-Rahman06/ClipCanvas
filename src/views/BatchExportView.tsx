@@ -14,6 +14,7 @@ import {
   type BatchExportJob,
   type BatchSaveResult,
 } from '../services/import-export/batchDownload';
+import { showRememberedDirectoryPicker } from '../services/import-export/pickerLocation';
 
 interface BatchExportViewProps {
   jobId: string;
@@ -127,10 +128,9 @@ export function BatchExportView({ jobId }: BatchExportViewProps) {
     directoryRef.current = null;
     setPhase('picking');
     try {
-      const directory = await window.showDirectoryPicker!({
-        id: BATCH_EXPORT_PICKER_ID,
-        mode: 'readwrite',
-      });
+      const directory = await showRememberedDirectoryPicker(
+        BATCH_EXPORT_PICKER_ID,
+      );
       directoryRef.current = directory;
       const permission = await resolveDirectoryWritePermission(directory, false);
       if (permission !== 'granted') {

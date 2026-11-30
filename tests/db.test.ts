@@ -94,6 +94,33 @@ describe('notebook repository', () => {
     expect(note.canvasId).toBe(dataset.canvases[0].id);
   });
 
+  it('places several imported notes in free space without overlapping', async () => {
+    const project = await createProject({ name: 'Imported notes' });
+    const imported = [];
+    for (let index = 0; index < 4; index += 1) {
+      imported.push(
+        await createNote({
+          projectId: project.id,
+          title: `Imported ${index + 1}`,
+          content: `Content ${index + 1}`,
+        }),
+      );
+    }
+
+    for (let left = 0; left < imported.length; left += 1) {
+      for (let right = left + 1; right < imported.length; right += 1) {
+        const a = imported[left].layout!;
+        const b = imported[right].layout!;
+        const overlaps =
+          a.x < b.x + b.width &&
+          a.x + a.width > b.x &&
+          a.y < b.y + b.height &&
+          a.y + a.height > b.y;
+        expect(overlaps).toBe(false);
+      }
+    }
+  });
+
   it('supports multiple named canvases per project', async () => {
     const project = await createProject({ name: 'Book' });
     const canvas = await createCanvas({ projectId: project.id, name: 'Chapter 2 map' });

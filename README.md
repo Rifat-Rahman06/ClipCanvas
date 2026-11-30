@@ -55,11 +55,13 @@ Requires Chrome/Edge 116 or newer (`sidePanel` API).
 - Paste or drop images directly onto the canvas. Images are stored locally with the notebook.
 - Click an element to zoom in and start editing. Drag elements to reposition them and resize elements from their handles.
 - Hold **Ctrl** and drag across the canvas to draw a transparent selection rectangle; every element it touches is selected. Hold Ctrl and click elements individually to add or remove them. Clicking the empty canvas or any element without Ctrl clears the selection.
-- With two or more elements selected, the bottom selection bar shows the count and a Download action. Choose **Markdown (.md)** or **Plain text (.txt)**, then pick a destination folder once; every selected element is saved as its own file. Existing files are never overwritten — duplicate names get a `(2)`, `(3)`, … suffix. These direct folder writes do not appear in Chrome’s download history.
+- With two or more elements selected, a vertical selection bar appears at the middle of the canvas's right edge. It shows the selected count, download, and delete actions. Choose **Markdown (.md)** or **Plain text (.txt)**, then pick a destination folder once; every selected element is saved as its own file. Existing files are never overwritten — duplicate names get a `(2)`, `(3)`, … suffix. These direct folder writes do not appear in Chrome’s download history. Deleting a selection asks for confirmation, just like deleting a single element.
 - Use the canvas controls to pan, zoom, fit the canvas to the view, and adjust touchpad zoom sensitivity.
 - Search inside the current canvas with the canvas search control.
 - The three-dot menu beside **Fit canvas to view** exports the open canvas as a self-contained JSON file (notes and images included), imports a canvas file into the open canvas without replacing existing work or changing its name, and renames the open canvas.
 - The **+** buttons in the tab bar and sidebar offer **Create a New Canvas** and **Import a Canvas**. Importing there creates a separate new canvas and keeps the name stored in the file.
+- The canvas options menu’s **Import Notes** action accepts multiple `.md` and `.txt` files at once. Each file becomes its own element and uses the same automatic free-space placement as other new elements, so imports never overlap existing work.
+- Folder pickers reopen at the last folder you chose; on first use, or after extension data is cleared, they start in the browser’s Downloads folder.
 
 ### Appearance
 
