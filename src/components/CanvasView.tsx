@@ -21,6 +21,7 @@ import {
   NodeResizer,
   NodeResizeControl,
   ResizeControlVariant,
+  SelectionMode,
   getNodesBounds,
   getViewportForBounds,
   useNodesState,
@@ -44,6 +45,9 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCopy,
+  Download,
+  FileCode,
+  FileText,
   Plus,
   Scan,
   Search,
@@ -70,6 +74,13 @@ import {
 import { defaultNoteLayout } from '../services/db/repository';
 import { useSelectionAutoScroll } from '../hooks/useSelectionAutoScroll';
 import { classNames } from '../lib/utils';
+import { buildSelectionDownloads, type NoteDownloadFormat } from '../lib/noteDownload';
+import {
+  batchExportErrorMessage,
+  isBatchExportAbort,
+  requestBatchExport,
+} from '../services/import-export/batchDownload';
+import { useToast } from '../state/ToastContext';
 import {
   SNAP_ACTIVATE_DISTANCE_PX,
   SNAP_RELEASE_DISTANCE_PX,
@@ -78,6 +89,7 @@ import {
   type AxisLock,
 } from '../lib/snapping';
 import { Button, IconButton } from './Button';
+import { ActionMenu } from './ActionMenu';
 import { ActiveNoteToolbar } from './ActiveNoteToolbar';
 import { CanvasNoteTitlePanel } from './CanvasNoteTitlePanel';
 import {
@@ -602,6 +614,9 @@ function CanvasSurface({
   onNoteLayoutChange,
 }: CanvasViewProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<NoteCanvasNode>([]);
+  const { notify } = useToast();
+  const [selectionInProgress, setSelectionInProgress] = useState(false);
+  const [batchExporting, setBatchExporting] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [resizingNoteId, setResizingNoteId] = useState<string | null>(null);
   const [hoveredNoteId, setHoveredNoteId] = useState<string | null>(null);
@@ -717,6 +732,35 @@ function CanvasSurface({
       ? hoveredNote
       : null;
   const titlePanelVisible = Boolean(titlePanelNote);
+
+  // React Flow owns the selected flags for marquee and Ctrl-click selection.
+  // Deriving everything else from that single source keeps gestures, visuals,
+  // and the batch download list in sync.
+  const selectedNodeIds = useMemo(
+    () => nodes.filter((node) => node.selected).map((node) => node.id),
+    [nodes],
+  );
+  const selectedNodeIdSet = useMemo(
+    () => new Set(selectedNodeIds),
+    [selectedNodeIds],
+  );
+  const selectedNotes = useMemo(
+    () => notes.filter((note) => selectedNodeIdSet.has(note.id)),
+    [notes, selectedNodeIdSet],
+  );
+  const multiSelectionActive = selectedNodeIds.length >= 2;
+  const showMultiSelectionToolbar =
+    multiSelectionActive && !selectionInProgress && !searchOpen;
+
+  const clearNodeSelection = useCallback(() => {
+    setNodes((current) => {
+      if (!current.some((node) => node.selected)) return current;
+      return current.map((node) =>
+        node.selected ? { ...node, selected: false } : node,
+      );
+    });
+  }, [setNodes]);
+
 
   // The edge toolbar is reserved for the note a single click focused. Any
   // other zoom level (manual zoom, fit-to-canvas, search navigation) keeps it
@@ -1412,6 +1456,55 @@ function CanvasSurface({
     return liveContentRef.current.get(noteId)?.() ?? null;
   }, []);
 
+  const handleDownloadSelected = useCallback(async (format: NoteDownloadFormat) => {
+    if (batchExporting || selectedNotes.length < 2) return;
+    setBatchExporting(true);
+    try {
+      const downloads = buildSelectionDownloads(
+        selectedNotes,
+        getLiveContent,
+        format,
+      );
+      const result = await requestBatchExport(
+        downloads.map((download) => ({
+          filename: download.filename,
+          text: download.text,
+        })),
+        canvas.name,
+      );
+      if (result.mode === 'tab') {
+        notify({
+          kind: 'info',
+          message: 'Choose a destination folder in the new tab to save the selected elements.',
+        });
+        return;
+      }
+      const saved = result.result.saved.length;
+      const failed = result.result.failed.length;
+      notify({
+        kind: failed > 0 ? 'warning' : 'success',
+        message:
+          failed > 0
+            ? `Saved ${saved} files; ${failed} could not be written.`
+            : `Saved ${saved} files to “${result.result.directoryName}”.`,
+      });
+    } catch (error) {
+      if (isBatchExportAbort(error)) return;
+      notify({
+        kind: 'error',
+        message: batchExportErrorMessage(error),
+      });
+    } finally {
+      setBatchExporting(false);
+    }
+  }, [
+    batchExporting,
+    canvas.name,
+    getLiveContent,
+    notify,
+    selectedNotes,
+  ]);
+
   const handleNoteLayoutChange = useCallback(
     (noteId: string, layout: NoteLayout) => {
       // Keep the final resize/drag geometry visible while the IndexedDB write
@@ -1475,6 +1568,8 @@ function CanvasSurface({
     setResizingNoteId(null);
     setHoveredNoteId(null);
     setTitlePanelEditing(false);
+    setSelectionInProgress(false);
+    clearNodeSelection();
     titlePanelEditingRef.current = false;
     titlePanelHoveredRef.current = false;
     clearEditZoomTimer();
@@ -1483,7 +1578,13 @@ function CanvasSurface({
     // The saved viewport is intentionally read only when the canvas changes.
     // Saving a pan or zoom updates canvas.viewport without resetting the view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvas.id, clearEditZoomTimer, clearHoverHideTimer, setViewport]);
+  }, [
+    canvas.id,
+    clearEditZoomTimer,
+    clearHoverHideTimer,
+    clearNodeSelection,
+    setViewport,
+  ]);
 
   useEffect(() => {
     if (
@@ -1669,7 +1770,9 @@ function CanvasSurface({
     clearEditZoomTimer();
     setEditingNoteId(null);
     setResizingNoteId(null);
-  }, [clearEditZoomTimer, searchOpen]);
+    setSelectionInProgress(false);
+    clearNodeSelection();
+  }, [clearEditZoomTimer, clearNodeSelection, searchOpen]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -1730,6 +1833,20 @@ function CanvasSurface({
     const match = searchMatches[index];
     if (match) focusSearchMatchRef.current(match);
   }, [activeSearchIndex, searchMatches, searchOpen]);
+
+  useEffect(() => {
+    if (!selectionInProgress) return;
+    // Releasing Ctrl mid-drag can make React Flow skip `onSelectionEnd`.
+    // Listening for the pointer release at the window level guarantees the
+    // batch bar is revealed as soon as the gesture is actually over.
+    const finish = () => setSelectionInProgress(false);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+    return () => {
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+    };
+  }, [selectionInProgress]);
 
   const closeCanvasSearch = useCallback(() => {
     const searchMovedViewport = searchViewportMoveAtRef.current > 0;
@@ -2029,8 +2146,18 @@ function CanvasSurface({
     [resolveDragSnap, setNodes],
   );
 
+  const handleNodeSelectionClick = useCallback(
+    (event: ReactMouseEvent) => {
+      // React Flow may have just selected the clicked node. Plain canvas
+      // navigation must not leave a stray single-node selection behind.
+      if (!event.ctrlKey && !event.metaKey) clearNodeSelection();
+    },
+    [clearNodeSelection],
+  );
+
   const handleDragStop: OnNodeDrag<NoteCanvasNode> = useCallback(
-    (_event, node) => {
+    (event, node) => {
+      if (!event.ctrlKey && !event.metaKey) clearNodeSelection();
       // React Flow reports the raw pointer position when the drag ends, so the
       // snap is resolved once more to persist the alignment the user saw.
       const resolved = resolveDragSnap(node);
@@ -2080,6 +2207,7 @@ function CanvasSurface({
       });
     },
     [
+      clearNodeSelection,
       handleNoteLayoutChange,
       notes,
       resolveDragSnap,
@@ -2264,12 +2392,40 @@ function CanvasSurface({
     // intentional request to leave the editor.
     if (performance.now() - viewportInteractedAtRef.current < 180) return;
 
+    clearNodeSelection();
     leaveEditorSession();
-  }, [leaveEditorSession]);
+  }, [clearNodeSelection, leaveEditorSession]);
 
   const handleCanvasPointerDownCapture = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       const target = event.target;
+
+      if (event.button === 0 && target instanceof Element) {
+        const selectionModifier = event.ctrlKey || event.metaKey;
+        const insideEditingNote = Boolean(target.closest('.note-card.is-editing'));
+        const onCanvasSurface =
+          Boolean(target.closest('.react-flow__pane')) &&
+          !target.closest(
+            '.react-flow__panel, .note-anchored-toolbar, .canvas-search, button, input, textarea, select, a, [role="menu"]',
+          );
+
+        if (!selectionModifier) {
+          // A plain press on a node or the empty pane leaves multi-selection
+          // immediately. Doing this on the press (rather than waiting for a
+          // pane click) also works when slight mouse drift turns the gesture
+          // into a pan or a node drag.
+          if (target.closest('.react-flow__node-note') || onCanvasSurface) {
+            clearNodeSelection();
+          }
+        } else if (onCanvasSurface && !insideEditingNote) {
+          // Ctrl is a separate selection mode. Leaving the editor now prevents
+          // the single-note toolbar from competing with the batch action bar.
+          if (activeNoteId || editingNoteId !== null || resizingNoteId !== null) {
+            leaveEditorSession();
+          }
+        }
+      }
+
       // Pan the canvas when a text-selection drag reaches a vertical edge, so a
       // note longer than the viewport can be selected without releasing the
       // mouse button. Shift-clicks and multi-clicks have their own selection
@@ -2326,7 +2482,14 @@ function CanvasSurface({
 
       leaveEditorSession();
     },
-    [activeNoteId, beginSelectionAutoScroll, editingNoteId, leaveEditorSession, resizingNoteId],
+    [
+      activeNoteId,
+      beginSelectionAutoScroll,
+      clearNodeSelection,
+      editingNoteId,
+      leaveEditorSession,
+      resizingNoteId,
+    ],
   );
 
   const handleCanvasDoubleClick = useCallback(
@@ -2354,7 +2517,10 @@ function CanvasSurface({
 
   return (
     <div
-      className="canvas-view"
+      className={classNames(
+        'canvas-view',
+        multiSelectionActive && 'is-multi-selecting',
+      )}
       ref={canvasRef}
       onPointerDownCapture={handleCanvasPointerDownCapture}
       onPointerMoveCapture={handleCanvasPointerMove}
@@ -2373,11 +2539,19 @@ function CanvasSurface({
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
         onPaneClick={handlePaneClick}
+        onNodeClick={handleNodeSelectionClick}
         onNodeDrag={handleNodeDrag}
         onNodeDragStop={handleDragStop}
         onMoveStart={handleMoveStart}
         onMove={handleMove}
         onMoveEnd={handleMoveEnd}
+        onSelectionStart={() => setSelectionInProgress(true)}
+        onSelectionEnd={() => setSelectionInProgress(false)}
+        selectionKeyCode={['Control', 'Meta']}
+        multiSelectionKeyCode={['Control', 'Meta']}
+        selectionMode={SelectionMode.Partial}
+        selectionOnDrag={false}
+        selectNodesOnDrag={false}
         defaultViewport={canvas.viewport ?? { x: 0, y: 0, zoom: 1 }}
         minZoom={CANVAS_MIN_ZOOM}
         maxZoom={CANVAS_MAX_ZOOM}
@@ -2454,6 +2628,45 @@ function CanvasSurface({
           </IconButton>
         </Panel>
       </ReactFlow>
+      {showMultiSelectionToolbar ? (
+        <div
+          className="canvas-multi-select-toolbar"
+          role="toolbar"
+          aria-label="Selected elements"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          <span className="canvas-multi-select-count" aria-live="polite">
+            {selectedNodeIds.length} selected
+          </span>
+          <ActionMenu
+            label={
+              batchExporting
+                ? 'Preparing selected elements'
+                : 'Download selected elements'
+            }
+            size="sm"
+            buttonClassName="canvas-multi-select-download"
+            trigger={<Download size={15} />}
+            items={[
+              {
+                label: 'Markdown (.md)',
+                icon: FileCode,
+                disabled: batchExporting,
+                onSelect: () => void handleDownloadSelected('markdown'),
+              },
+              {
+                label: 'Plain text (.txt)',
+                icon: FileText,
+                disabled: batchExporting,
+                onSelect: () => void handleDownloadSelected('text'),
+              },
+            ]}
+          />
+        </div>
+      ) : null}
       {edgeToolbar && activeNote && activeNote.id === edgeToolbar.noteId ? (
         <div
           ref={edgeToolbarRef}

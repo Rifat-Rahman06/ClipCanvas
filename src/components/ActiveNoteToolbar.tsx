@@ -9,13 +9,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { Note, NoteContentSnapshot } from '../types';
-import { noteDisplayTitle } from '../lib/utils';
-import {
-  htmlToMarkdown,
-  markdownToHtml,
-  textFromHtmlForCopy,
-  type TextFromHtmlOptions,
-} from '../lib/richText';
+import { buildNoteDownload, resolveNoteMarkdown } from '../lib/noteDownload';
 import { blobToPng } from '../lib/images';
 import { getAttachmentBlob } from '../services/db/attachments';
 import { downloadTextFile } from '../services/import-export/download';
@@ -23,18 +17,6 @@ import { useToast } from '../state/ToastContext';
 import { ActionMenu } from './ActionMenu';
 import { IconButton } from './Button';
 import type { NoteCardAction } from './NoteCard';
-
-/**
- * TXT downloads ask the shared converter to keep the structure a text file can
- * still express: task state, image descriptions on their own line, table
- * columns and quotation depth. Clipboard copies use the default options.
- */
-const TXT_OPTIONS: TextFromHtmlOptions = {
-  taskStatus: true,
-  imageBlocks: true,
-  tableColumns: true,
-  quoteDepth: true,
-};
 
 interface ActiveNoteToolbarProps {
   note: Note;
@@ -63,33 +45,6 @@ export function ActiveNoteToolbar({
   showInsertSelection = true,
 }: ActiveNoteToolbarProps) {
   const { notify } = useToast();
-
-  /** The note's canonical source, preferring the in-memory snapshot while editing. */
-  const resolveSource = (): string => {
-    const live = getLiveContent(note.id);
-    if (live) return live.markdown;
-    // The stored source is canonical; contentHtml is only a render cache and
-    // must not be re-serialised for copying.
-    if (note.content.trim()) return note.content;
-    return note.contentHtml ? htmlToMarkdown(note.contentHtml) : '';
-  };
-
-  /**
-   * The note as plain text, reusing the clipboard text conversion. The live
-   * editor HTML is the most faithful source while editing; stored notes fall
-   * back to their rendered HTML and then to the Markdown source.
-   */
-  const resolvePlainText = (): string => {
-    const live = getLiveContent(note.id);
-    if (live?.html.trim()) return textFromHtmlForCopy(live.html, TXT_OPTIONS);
-    if (!live && note.contentHtml?.trim()) {
-      return textFromHtmlForCopy(note.contentHtml, TXT_OPTIONS);
-    }
-    const source = resolveSource();
-    return source.trim()
-      ? textFromHtmlForCopy(markdownToHtml(source), TXT_OPTIONS)
-      : (note.contentText ?? '');
-  };
 
   /** The attachment id of an image note, read from its HTML or Markdown source. */
   const resolveImageAttachmentId = (): string => {
@@ -131,7 +86,7 @@ export function ActiveNoteToolbar({
       void copyImageElement();
       return;
     }
-    const text = resolveSource();
+    const text = resolveNoteMarkdown(note, getLiveContent);
     if (!text.trim()) {
       notify({ kind: 'info', message: 'This element has no text to copy.' });
       return;
@@ -144,14 +99,10 @@ export function ActiveNoteToolbar({
   };
 
   const downloadElement = (format: 'markdown' | 'text') => {
-    const body = (format === 'text' ? resolvePlainText() : resolveSource()).trim();
-    const title = note.title.trim();
-    const label = title || noteDisplayTitle(note);
-    const firstLine = body.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? '';
-    const text = title && body && firstLine !== title ? `${title}\n\n${body}` : body || label;
-    const filename = `${label}.${format === 'text' ? 'txt' : 'md'}`;
+    const download = buildNoteDownload(note, getLiveContent, format);
+    const filename = download.filename;
 
-    void downloadTextFile(filename, `${text}\n`)
+    void downloadTextFile(filename, `${download.text}\n`)
       .then(() => notify({ kind: 'success', message: `Downloaded “${filename}”.` }))
       .catch((error) => {
         // Dismissing the Save As dialog is not an error worth reporting.

@@ -1055,3 +1055,89 @@
   box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent);
   pointer-events: none;
 }
+
+/* ------------------------------------------------------------------------- */
+/* Ctrl-based multi-selection                                                */
+/* ------------------------------------------------------------------------- */
+
+/* React Flow's marquee is transparent except for its outline. */
+.canvas-view .react-flow__selection {
+  border: 1px dashed var(--accent);
+  border-radius: 2px;
+  background: transparent;
+}
+
+.canvas-view .react-flow__pane.selection {
+  cursor: crosshair;
+}
+
+/* Selected elements get a stronger ring than the resting card outline. The
+   active note keeps its softer ring underneath when it is also selected. */
+.react-flow__node-note.selected .note-card {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.react-flow__node-note.selected .note-card.is-active {
+  box-shadow:
+    0 0 0 1.5px var(--accent-ring),
+    0 0 0 3px var(--accent);
+}
+
+/* The default group-drag rectangle duplicates the per-node rings and would
+   move the selection without persisting every node. The batch bar is the only
+   action for a multi-selection, so the rectangle is visual-only. */
+.canvas-view .react-flow__nodesselection-rect {
+  display: none;
+}
+
+/* While multiple elements are selected, only the batch download bar may show
+   an action. Active-note and edge-triggered toolbars stay hidden. */
+.canvas-view.is-multi-selecting .note-anchored-toolbar {
+  display: none;
+}
+
+.canvas-multi-select-toolbar {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 5px 6px 5px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+  transform: translateX(-50%);
+}
+
+.canvas-multi-select-count {
+  color: var(--ink-500);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.canvas-multi-select-toolbar .menu-anchor {
+  display: inline-flex;
+}
+
+.canvas-multi-select-download.icon-btn {
+  width: 30px;
+  height: 30px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.canvas-multi-select-download.icon-btn:hover:not(:disabled),
+.canvas-multi-select-download.icon-btn.is-active {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--on-accent);
+}

@@ -601,6 +601,9 @@ export function NoteCard({
         active && 'is-active',
         editing && 'is-editing',
         editing && 'nodrag',
+        // Ctrl held over an active editor is native text selection, not a
+        // canvas marquee. React Flow skips its pane selection for .nokey.
+        editing && 'nokey',
         resizing && 'is-resizing',
         note.kind === 'image' && 'is-image',
       )}
@@ -629,6 +632,9 @@ export function NoteCard({
       }}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
+        // Ctrl/Cmd is the canvas multi-selection modifier. Let React Flow own
+        // the gesture instead of activating or opening this element.
+        if (event.ctrlKey || event.metaKey) return;
         // React Flow's drag layer stops the native mouse event before React's
         // delegated handlers see it, so pointerdown is the reliable place to
         // clear a stale drag flag and activate the element on the first click.
@@ -647,6 +653,11 @@ export function NoteCard({
         pointerStartRef.current = null;
       }}
       onClick={(event) => {
+        if (event.ctrlKey || event.metaKey) {
+          clearClickTimer();
+          draggedRef.current = false;
+          return;
+        }
         if (draggedRef.current) {
           draggedRef.current = false;
           return;
@@ -665,7 +676,7 @@ export function NoteCard({
         }, 240);
       }}
       onDoubleClick={(event) => {
-        if (editing) return;
+        if (editing || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         event.stopPropagation();
         clearClickTimer();
@@ -699,6 +710,9 @@ export function NoteCard({
       <div
         className={classNames('note-title', titleEditor.editing && 'nodrag')}
         onClick={(event) => {
+          // Ctrl/Cmd clicks belong to canvas multi-selection. Do not stop
+          // propagation so React Flow receives the click and toggles this node.
+          if (event.ctrlKey || event.metaKey) return;
           // The header mirrors the note body: press-and-drag moves the note,
           // and a click (not a drag) opens the title editor. React Flow stops
           // the native mouse event before React sees it, so drags are detected
@@ -719,6 +733,7 @@ export function NoteCard({
           }, 240);
         }}
         onDoubleClick={(event) => {
+          if (event.ctrlKey || event.metaKey) return;
           event.preventDefault();
           event.stopPropagation();
           clearClickTimer();

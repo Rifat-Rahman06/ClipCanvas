@@ -54,6 +54,8 @@ Requires Chrome/Edge 116 or newer (`sidePanel` API).
 - Double-clicking the canvas creates the element at the cursor and zooms in using the same focus behavior as opening an existing element.
 - Paste or drop images directly onto the canvas. Images are stored locally with the notebook.
 - Click an element to zoom in and start editing. Drag elements to reposition them and resize elements from their handles.
+- Hold **Ctrl** and drag across the canvas to draw a transparent selection rectangle; every element it touches is selected. Hold Ctrl and click elements individually to add or remove them. Clicking the empty canvas or any element without Ctrl clears the selection.
+- With two or more elements selected, the bottom selection bar shows the count and a Download action. Choose **Markdown (.md)** or **Plain text (.txt)**, then pick a destination folder once; every selected element is saved as its own file. Existing files are never overwritten — duplicate names get a `(2)`, `(3)`, … suffix. These direct folder writes do not appear in Chrome’s download history.
 - Use the canvas controls to pan, zoom, fit the canvas to the view, and adjust touchpad zoom sensitivity.
 - Search inside the current canvas with the canvas search control.
 - The three-dot menu beside **Fit canvas to view** exports the open canvas as a self-contained JSON file (notes and images included), imports a canvas file into the open canvas without replacing existing work or changing its name, and renames the open canvas.
@@ -74,7 +76,7 @@ Requires Chrome/Edge 116 or newer (`sidePanel` API).
 - Changes autosave after a configurable pause and flush when editing ends.
 - The **insert selected text** action appends the current browser selection to the active element while preserving its formatting, including lists, headings, and tables.
 - **Ctrl+C** with text selected copies just that selection as Markdown (`text/plain` only); with nothing selected it does nothing. The toolbar's **Copy** button copies the whole element's stored Markdown/plain-text source, so pasting into another element, editor, or chat keeps the syntax. Local images stay as `![alt](attachment://id)`.
-- **Download** saves the element as a `.md` file with a Save As dialog so you can choose the destination.
+- **Download** saves the element as a `.md` or `.txt` file with a Save As dialog so you can choose the destination. Batch downloads use a short-lived export tab for the folder picker because Chrome's directory picker is unreliable inside side panels; choose the format for the whole batch before the folder picker opens.
 - Editing rewrites the canonical source, so a note whose Markdown contains markup the editor cannot represent (for example `<details>` or merged table cells) keeps the original in a preserved-source archive the first time it is edited.
 
 ### Search

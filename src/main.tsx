@@ -15,7 +15,9 @@ import './styles/dialogs.css';
 import './styles/toast.css';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BatchExportView } from './views/BatchExportView';
 import { applyTheme, readStoredTheme } from './lib/theme';
+import { BATCH_EXPORT_QUERY_PARAM } from './services/import-export/batchDownload';
 import { NotebookProvider } from './state/NotebookContext';
 import { ToastProvider } from './state/ToastContext';
 
@@ -27,14 +29,22 @@ if (!container) {
 
 applyTheme(readStoredTheme());
 
+const batchExportJobId = new URLSearchParams(window.location.search).get(
+  BATCH_EXPORT_QUERY_PARAM,
+);
+
 createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
-      <ToastProvider>
-        <NotebookProvider>
-          <App />
-        </NotebookProvider>
-      </ToastProvider>
+      {batchExportJobId ? (
+        <BatchExportView jobId={batchExportJobId} />
+      ) : (
+        <ToastProvider>
+          <NotebookProvider>
+            <App />
+          </NotebookProvider>
+        </ToastProvider>
+      )}
     </ErrorBoundary>
   </StrictMode>,
 );

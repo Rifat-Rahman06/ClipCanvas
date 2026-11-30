@@ -37,7 +37,7 @@ function anchorTextDownload(filename: string, text: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-function safeDownloadName(filename: string): string {
+export function safeDownloadName(filename: string): string {
   return filename
     .replace(/["\\/:*?<>|\u0000-\u001f]+/g, '-')
     .replace(/\s+/g, ' ')
